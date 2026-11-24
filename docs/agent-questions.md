@@ -10,21 +10,27 @@ committed store and requires at least one row.
 
 ## Why is this a trap?
 
-A trap is a reachable state from which the goal can no longer be reached. This lists each trap
-state with the exits in its room that need an item it is not carrying.
+A trap is a reachable state from which the goal can no longer be reached. This lists, for each
+trap state, the exits in its room that need an item it is not carrying and whose door is not
+already open in that state.
 
 ```cypher
 MATCH (s:State) WHERE s.winnable IS NULL
 MATCH (:Room {name: s.room})-[:HAS_EXIT]->(x:Exit)-[:NEEDS]->(k:ItemKind)
 WHERE NOT k.name IN s.inv
+  AND NOT (x.door IS NOT NULL AND ('open:' + x.door) IN s.flags)
 RETURN s.id AS trap_state, s.room AS room, s.inv AS carrying, x.id AS blocked_exit, k.name AS missing
 ORDER BY trap_state, blocked_exit
 ```
 
 ```
-trap_state=4  room=kitchen  carrying=[]  blocked_exit=kitchen->cellar  missing=key
 trap_state=4  room=kitchen  carrying=[]  blocked_exit=kitchen->garden  missing=key
 ```
+
+State 4 has the flag `open:kitchen->cellar` (that door was already opened), so only the garden
+door still blocks it. The other trap, state 2 (in the cellar), has no blocked exit in its room: its
+only exit leads back to the kitchen, that is, to state 4. So the query returns one row for the two
+trap states, and the trap in the cellar is explained by its way out.
 
 ## Which move is fatal?
 
@@ -73,4 +79,4 @@ RETURN count(s) AS states, sum(CASE WHEN s.winnable = true THEN 1 ELSE 0 END) AS
 states=5  winnable=3
 ```
 
-The other 2 states are the traps from the first question.
+The other 2 states are the two traps, states 2 and 4, discussed in the first question.

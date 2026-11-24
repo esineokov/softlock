@@ -21,12 +21,21 @@ def test_mcp_config_is_read_only_and_points_at_committed_store():
     assert (ROOT / STORE / "manifest.json").is_file()
 
 
-def test_each_documented_question_returns_rows():
+EXPECTED_ROWS = [
+    [{"trap_state": 4, "room": "kitchen", "carrying": [], "blocked_exit": "kitchen->garden",
+      "missing": "key"}],
+    [{"src": 1, "dst": 2, "label": "open kitchen->cellar"}],
+    [{"fatal_move": "open kitchen->cellar", "spent_item": "key", "also_needs_it": "kitchen->garden"}],
+    [{"states": 5, "winnable": 3}],
+]
+
+
+def test_each_documented_question_returns_the_documented_rows():
     blocks = _cypher_blocks()
-    assert len(blocks) == 4
+    assert len(blocks) == len(EXPECTED_ROWS)
     db = open_store(ROOT / STORE)
     try:
-        for q in blocks:
-            assert db.execute(q).fetchall(), q
+        for q, expected in zip(blocks, EXPECTED_ROWS):
+            assert [dict(r) for r in db.execute(q).fetchall()] == expected, q
     finally:
         db.close()
