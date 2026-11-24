@@ -1,4 +1,4 @@
-"""Find the commit that introduced a softlock into a level file (`softlock bisect`).
+"""Find the commit that broke the current version of a level file (`softlock bisect`).
 
 Only read-only git commands are used (`rev-parse`, `log`, `show`), always as an argument list
 without a shell, with every path after `--` and read as a literal file name, not a pattern. The working tree is never touched, so an
@@ -32,7 +32,8 @@ class Finding:
 
 @dataclass(frozen=True)
 class Bisect:
-    first_verdict: str
+    current_verdict: str  # the verdict of the newest committed version
+    first_verdict: str  # the oldest version's verdict; "" when the scan stopped before it
     found: Finding | None
 
 
@@ -97,7 +98,11 @@ def _check(top: str, sha: str, subject: str, path: str, name: str) -> Finding:
 
 
 def bisect(level_path: str, repo: str = ".") -> Bisect:
-    """Scan the commits of the file (first-parent line) oldest to newest and stop at the first OK -> not OK step."""
+    """Name the commit that broke the current version: the most recent OK -> not OK step.
+
+    Scans the commits of the file (first-parent line) from the newest back to the nearest OK
+    version; the commit right after that version is the one found. Nothing is found if the
+    newest version is OK, or if no version is OK."""
     top = _toplevel(repo)
     real_top = Path(os.path.realpath(top))
     level = Path(level_path)
@@ -107,19 +112,21 @@ def bisect(level_path: str, repo: str = ".") -> Bisect:
     except ValueError:
         raise HistoryError(f"{level_path}: outside the repository {top}") from None
     commits = _versions(top, rel)
-    previous = None
-    first_verdict = ""
-    for sha, subject, path in commits:
+    newer: Finding | None = None
+    current = ""
+    for sha, subject, path in reversed(commits):
         found = _check(top, sha, subject, path, target.stem)
-        if previous is None:
-            first_verdict = found.verdict
-        elif previous == "OK" and found.verdict != "OK":
-            return Bisect(first_verdict, found)
-        previous = found.verdict
-    return Bisect(first_verdict, None)
+        if newer is None:
+            current = found.verdict
+            if current == "OK":
+                return Bisect(current, "", None)
+        elif found.verdict == "OK":
+            return Bisect(current, "", newer)
+        newer = found
+    return Bisect(current, newer.verdict, None)
 
 
 def first_bad_commit(level_path: str, repo: str = ".") -> tuple[str, str, str] | None:
-    """`(sha, subject, verdict)` of the earliest commit that is not OK after an OK version."""
+    """`(sha, subject, verdict)` of the commit that broke the current version, or None."""
     found = bisect(level_path, repo).found
     return None if found is None else (found.sha, found.subject, found.verdict)

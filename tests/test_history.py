@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from softlock.cli import main
-from softlock.history import HistoryError, first_bad_commit
+from softlock.history import HistoryError, bisect, first_bad_commit
 
 ROOT = Path(__file__).resolve().parent.parent
 GOOD = ROOT / "levels" / "one-key-two-doors.yaml"
@@ -57,8 +57,26 @@ def test_finds_the_commit_that_broke_the_level(tmp_path):
     repo = new_repo(tmp_path)
     commit(repo, "lv.yaml", GOOD, "first version")
     bad = commit(repo, "lv.yaml", BAD, "move the key")
-    commit(repo, "lv.yaml", GOOD, "fix it again")
+    commit(repo, "lv.yaml", BAD.read_text(encoding="utf-8") + "# a comment\n", "comment", inline=True)
     assert first_bad_commit(str(repo / "lv.yaml"), str(repo)) == (bad, "move the key", "SOFTLOCK")
+
+
+def test_names_nothing_when_the_current_version_is_fixed(tmp_path):
+    repo = new_repo(tmp_path)
+    commit(repo, "lv.yaml", GOOD, "first version")
+    commit(repo, "lv.yaml", BAD, "move the key")
+    commit(repo, "lv.yaml", GOOD, "fix it again")
+    found = bisect(str(repo / "lv.yaml"), str(repo))
+    assert found.found is None and found.current_verdict == "OK"
+
+
+def test_names_the_last_breaking_commit(tmp_path):
+    repo = new_repo(tmp_path)
+    commit(repo, "lv.yaml", GOOD, "good")
+    commit(repo, "lv.yaml", BAD, "move the key")
+    commit(repo, "lv.yaml", GOOD, "fix it")
+    last = commit(repo, "lv.yaml", ROOT / "levels-broken" / "the-well.yaml", "replace with the well")
+    assert first_bad_commit(str(repo / "lv.yaml"), str(repo)) == (last, "replace with the well", "SOFTLOCK")
 
 
 def test_none_when_every_version_is_ok(tmp_path):
@@ -140,7 +158,7 @@ def test_cli_messages_and_exit_codes(tmp_path, capsys):
     repo = new_repo(tmp_path)
     commit(repo, "ok.yaml", GOOD, "ok")
     assert main(["bisect", str(repo / "ok.yaml")]) == 0
-    assert capsys.readouterr().out.strip() == "no softlock was ever introduced"
+    assert capsys.readouterr().out.strip() == "the current version is OK; nothing to find"
     other = new_repo(tmp_path / "other")
     commit(other, "bad.yaml", BAD, "bad")
     assert main(["bisect", str(other / "bad.yaml")]) == 0

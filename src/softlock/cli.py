@@ -263,8 +263,8 @@ def cmd_bisect(args: argparse.Namespace) -> int:
         return _error(e)
     found = result.found
     if found is None:
-        if result.first_verdict == "OK":
-            print("no softlock was ever introduced")
+        if result.current_verdict == "OK":
+            print("the current version is OK; nothing to find")
         else:
             print("no good-to-bad transition found "
                   f"(the first version is already {result.first_verdict})")
@@ -377,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("-o", "--out", required=True, metavar="FILE.html", help="the HTML file to write")
     pc.set_defaults(func=cmd_picture)
 
-    bs = sub.add_parser("bisect", help="find the commit that introduced a softlock into a level file")
+    bs = sub.add_parser("bisect", help="find the commit that broke the current version of a level file")
     bs.add_argument("level", help="a level file tracked by git")
     bs.set_defaults(func=cmd_bisect)
 

@@ -357,18 +357,17 @@ Everything else in SoftLock works without an agent.
 
 ### Which commit broke the level
 
-`softlock bisect LEVEL` finds the commit that introduced a softlock into a level file tracked by git.
-It reads the commits of the file oldest to newest (`git log --follow --first-parent`, so a rename is
-followed), takes each version with `git show <commit>:<path>`, runs the same analysis on it as `check`,
-and stops at the earliest commit whose verdict is not `OK` while the previous version was `OK`. A
-version that does not parse counts as `INVALID`, which is also not `OK`. It prints
-`first bad commit: <sha7> <subject> -> <verdict>`, the report of that version and a line
-`Confirm with: git show <sha7> -- :/<path>` (`:/` makes the path relative to the repository root), and
-exits with 1. If the first version of the file is already not `OK` there is nothing to compare it with,
-so the scan goes on for a later `OK` to not-`OK` step; if there is none it prints
-`no good-to-bad transition found (the first version is already <verdict>)`, and if every version is
-`OK` it prints `no softlock was ever introduced`; both exit with 0. Errors (git not installed, not a
-repository, file not tracked, path outside the repository) exit with 2.
+`softlock bisect LEVEL` finds the commit that broke the current version of a level file tracked by
+git: the most recent step from an `OK` version to one that is not `OK`. It reads the commits of the
+file from the newest back (`git log --follow --first-parent`, so a rename is followed), takes each
+version with `git show <commit>:<path>`, runs the same analysis on it as `check`, and stops at the
+nearest `OK` version; the commit right after it is the one named. A version that does not parse
+counts as `INVALID`, which is also not `OK`. It prints `first bad commit: <sha7> <subject> -> <verdict>`,
+the report of that version and a line `Confirm with: git show <sha7> -- :/<path>` (`:/` makes the
+path relative to the repository root), and exits with 1. If the newest committed version is `OK` it
+prints `the current version is OK; nothing to find`; if no version is `OK` it prints
+`no good-to-bad transition found (the first version is already <verdict>)`; both exit with 0. Errors
+(git not installed, not a repository, file not tracked, path outside the repository) exit with 2.
 
 Limits, in plain words. The answer is a hint to check, not a proof:
 
@@ -382,11 +381,11 @@ Limits, in plain words. The answer is a hint to check, not a proof:
 
 The scan is linear, one analysis per commit of the file, and only read-only git commands are used
 (`rev-parse`, `log`, `show`). The run below is from a throwaway repository with three commits of one
-level file:
+level file: `first version` (`OK`), `move the key` (`SOFTLOCK`) and `add a comment` (still `SOFTLOCK`):
 
 ```
 $ softlock bisect levels/kitchen.yaml
-first bad commit: 225d69a move the key -> SOFTLOCK
+first bad commit: 3c7ae33 move the key -> SOFTLOCK
 
 one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
 
@@ -394,7 +393,7 @@ Fatal move: open kitchen->cellar
   how to get there: take key in kitchen
   why: key is spent, but kitchen->garden still needs it
 
-Confirm with: git show 225d69a -- :/levels/kitchen.yaml
+Confirm with: git show 3c7ae33 -- :/levels/kitchen.yaml
 ```
 
 ### Single-edit suggestions
