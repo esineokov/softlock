@@ -54,10 +54,18 @@ Q_PATH_TO_STATE = """\
 MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(t:State {id: $id}))
 RETURN [m IN relationships(p) | m.label] AS steps"""
 
-# SHORTEST k keeps k paths per (start, goal state) pair, and a level can have several goal
-# states, so the outer ORDER BY / LIMIT keeps the k shortest overall. {k} is the validated int:
-# a parameter is not allowed in this position.
-Q_WALKTHROUGHS = """MATCH p = SHORTEST {k} (s:State {{start: true}})-[:MOVE]->+(g:State {{goal: true}})
+# A walkthrough never visits the same state twice (the `all/single` filter), so back-and-forth
+# detours are not "alternatives". `SHORTEST n` keeps n walks per (start, goal state) pair and the
+# filter runs after it, so n is a fixed pool (WALK_POOL), much larger than any k, from which the
+# outer ORDER BY / LIMIT picks the k shortest by (length, labels): the result does not depend on
+# how the engine breaks ties at the cutoff. Limitation: the result is the k shortest among the
+# simple paths inside that pool; a level with more than WALK_POOL shorter walks per goal state
+# could miss some. (`SHORTEST n ACYCLIC` is valid in Relate 1.2.0 but did not finish on the
+# 353-state manor.) This is a template: its only caller, walkthroughs(), validates k.
+WALK_POOL = 1000
+
+Q_WALKTHROUGHS = """MATCH p = SHORTEST {pool} (s:State {{start: true}})-[:MOVE]->+(g:State {{goal: true}})
+WHERE all(n IN nodes(p) WHERE single(m IN nodes(p) WHERE m = n))
 WITH [m IN relationships(p) | m.label] AS steps
 RETURN DISTINCT steps ORDER BY size(steps), steps LIMIT $k"""
 
@@ -105,13 +113,15 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
 
 
 def walkthroughs(db: relate.Connection, k: int = 3) -> list[tuple[str, ...]]:
-    """Up to k different walkthroughs, shortest first (empty if the goal is unreachable; a start that is
-    already the goal gives one walkthrough of zero moves)."""
+    """Up to k different walkthroughs that never repeat a state, shortest first.
+
+    Empty if the goal is unreachable; a start that is already the goal gives one walkthrough
+    of zero moves."""
     if type(k) is not int or not 1 <= k <= 20:
         raise ValueError(f"k must be an integer from 1 to 20, got {k!r}")
     if _rows(db, Q_START)[0]["goal"] is True:
         return [()]  # the one walkthrough of zero moves; paths need at least one move
-    return [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(k=k), k=k)]
+    return [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(pool=WALK_POOL), k=k)]
 
 
 def run_checks(db: relate.Connection) -> Report:

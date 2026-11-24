@@ -203,11 +203,14 @@ def cmd_solve(args: argparse.Namespace) -> int:
             print(f"{report.level}: no walkthrough exists")
             return 1
         found = walkthroughs(db, args.k)
+        softlocked = report.verdict == "SOFTLOCK"
     finally:
         db.close()
     print(f"{report.level}: {len(found)} walkthrough{'' if len(found) == 1 else 's'}, shortest first")
     for i, w in enumerate(found, 1):
         print(f"{i}. " + (", ".join(w) if w else "(no moves: the start is already the goal)"))
+    if softlocked:
+        print("Note: this level has a softlock; run 'softlock check' for the fatal move.")
     return 0
 
 

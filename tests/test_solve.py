@@ -15,6 +15,41 @@ def test_k_walkthroughs():
     assert ws[0][-1] == "go yard->gate"
 
 
+WELL_3 = [
+    ("go yard->well_bottom", "take gem in well_bottom", "take rope in well_bottom",
+     "go well_bottom->yard", "go yard->gate"),
+    ("go yard->well_bottom", "take rope in well_bottom", "take gem in well_bottom",
+     "go well_bottom->yard", "go yard->gate"),
+    ("go yard->shed", "take rope in shed", "go shed->yard", "go yard->well_bottom",
+     "take gem in well_bottom", "go well_bottom->yard", "go yard->gate"),
+]
+
+
+def test_exact_walkthroughs_and_stable():
+    lv = load_level("levels/the-well.yaml")
+    db = build_store(lv, expand(lv))
+    assert walkthroughs(db, k=3) == WELL_3
+    assert walkthroughs(db, k=3) == WELL_3
+    assert walkthroughs(db, k=1) == WELL_3[:1]
+
+
+def test_no_walkthrough_repeats_a_state():
+    lv = load_level("levels/the-well.yaml")
+    db = build_store(lv, expand(lv))
+    ws = walkthroughs(db, k=20)
+    assert len(ws) > 3
+    for w in ws:
+        sid = db.execute("MATCH (s:State {start: true}) RETURN s.id AS id").single()["id"]
+        seen = [sid]
+        for label in w:
+            sid = db.execute("MATCH (:State {id: $a})-[m:MOVE {label: $l}]->(b:State) RETURN b.id AS id",
+                             {"a": sid, "l": label}).single()["id"]
+            seen.append(sid)
+        assert len(set(seen)) == len(seen), w
+    # the old detour (step into the shed and straight back) is gone
+    assert not any("go yard->shed" in w and "take rope in shed" not in w for w in ws)
+
+
 def test_walkthroughs_rejects_bad_k():
     lv = load_level("levels/the-well.yaml")
     db = build_store(lv, expand(lv))
@@ -34,7 +69,7 @@ def test_solve_and_explain_cli(capsys):
 def test_solve_k_limits_count(capsys):
     assert main(["solve", "levels/the-well.yaml", "-k", "2"]) == 0
     lines = [x for x in capsys.readouterr().out.splitlines() if x[:1].isdigit()]
-    assert 1 <= len(lines) <= 2
+    assert len(lines) == 2
 
 
 @pytest.mark.parametrize("k", ["0", "21", "x"])
@@ -124,3 +159,34 @@ def test_explain_lists_trap_states(capsys):
 def test_bad_level_file(capsys):
     assert main(["solve", "levels/nope.yaml"]) == 2
     assert "error:" in capsys.readouterr().err
+
+
+def test_solve_softlock_level_notes_softlock(capsys):
+    assert main(["solve", "levels-broken/the-well.yaml"]) == 0
+    out = capsys.readouterr().out
+    assert "1. " in out
+    assert "Note: this level has a softlock; run 'softlock check' for the fatal move." in out
+
+
+def test_solve_clean_level_has_no_note(capsys):
+    assert main(["solve", "levels/the-well.yaml"]) == 0
+    assert "Note:" not in capsys.readouterr().out
+
+
+DEAD_ROOM = """name: has-dead-room
+start: a
+goal: {room: b}
+rooms:
+  a: {}
+  b: {}
+  c: {}
+exits:
+  - {from: a, to: b}
+"""
+
+
+def test_explain_clean_level_prints_warnings(tmp_path, capsys):
+    assert main(["explain", _write(tmp_path, DEAD_ROOM)]) == 0
+    out = capsys.readouterr().out
+    assert "nothing to explain" in out
+    assert "Warning: room 'c' is never reachable" in out

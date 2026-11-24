@@ -15,6 +15,11 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def warning_lines(r: Report) -> list[str]:
+    warnings = [f"Warning: room '{x}' is never reachable" for x in r.dead_rooms]
+    return warnings + [f"Warning: item '{x}' is never picked up" for x in r.dead_items]
+
+
 def fatal_groups(r: Report) -> list[tuple[FatalMove, int]]:
     """One entry per exit/item/action that is fatal: its shortest occurrence and the count."""
     groups: dict[str, list[FatalMove]] = {}
@@ -30,7 +35,8 @@ def _how_to_get_there(f: FatalMove) -> str:
 def render_explain(r: Report, traps: list[dict]) -> str:
     """The report plus every trap state (`traps` are the rows of Q_TRAPS)."""
     if r.verdict == "OK":
-        return f"{r.level}: OK  (nothing to explain, no softlocks)"
+        head = f"{r.level}: OK  (nothing to explain, no softlocks)"
+        return "\n".join([head, "", *warning_lines(r)]) if warning_lines(r) else head
     text = render(r)
     if r.verdict == "UNBEATABLE":
         return text + "\n\nNo fatal moves to explain: no state is winnable."
@@ -72,8 +78,7 @@ def render(r: Report) -> str:
         )
     else:
         lines.append(f"{r.level}: INCOMPLETE  (state limit {r.max_states} reached; nothing is guaranteed)")
-    warnings = [f"Warning: room '{x}' is never reachable" for x in r.dead_rooms]
-    warnings += [f"Warning: item '{x}' is never picked up" for x in r.dead_items]
+    warnings = warning_lines(r)
     if warnings:
         lines.append("")
         lines.extend(warnings)
