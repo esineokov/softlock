@@ -82,33 +82,35 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
-def _store_is_fresh(mem: relate.Connection, target: Path) -> bool:
+def _store_problem(mem: relate.Connection, target: Path) -> str | None:
+    """None if the committed store is fresh, else why it is not."""
     if not (target / "manifest.json").is_file():
-        return False
+        return "store is out of date"
     try:
         stored = open_store(target)
-    except relate.Error:
-        return False
-    try:
-        return fingerprint(stored) == fingerprint(mem)
-    finally:
-        stored.close()
+        try:
+            same = fingerprint(stored) == fingerprint(mem)
+        finally:
+            stored.close()
+    except (relate.Error, OSError) as e:
+        return f"cannot read store ({e})"
+    return None if same else "store is out of date"
 
 
-def _check_one(p: Path, level: Level, args: argparse.Namespace) -> tuple[Report, bool]:
-    """Return the report and whether the committed store is fresh (True if not asked)."""
+def _check_one(p: Path, level: Level, args: argparse.Namespace) -> tuple[Report, str | None]:
+    """Return the report and the stale-store problem (None if fresh or not asked)."""
     if not args.verify_store:
-        return analyze(level, max_states=args.max_states), True
+        return analyze(level, max_states=args.max_states), None
     mem = _build(level, ":memory:")
     try:
-        fresh = _store_is_fresh(mem, _store_dir(Path(args.stores), p, level))
+        problem = _store_problem(mem, _store_dir(Path(args.stores), p, level))
         if args.max_states == DEFAULT_MAX_STATES:
             report = run_checks(mem)
         else:
             report = analyze(level, max_states=args.max_states)
     finally:
         mem.close()
-    return report, fresh
+    return report, problem
 
 
 def _load_expectations(path: str) -> dict[str, tuple[str, frozenset[str]]]:
@@ -147,14 +149,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     for p in paths:
         try:
             level = load_level(p)
-            report, fresh = _check_one(p, level, args)
+            report, problem = _check_one(p, level, args)
         except LevelError as e:
             code = max(code, _error(e))
             continue
         blocks.append(render(report))
         code = max(code, exit_code(report)) if expected is None else code
-        if not fresh:
-            notes.append(f"STALE {report.level}: store is out of date, run: softlock build {p}")
+        if problem:
+            notes.append(f"STALE {report.level}: {problem}, run: softlock build {p}")
             code = 2
         if expected is not None:
             got = (report.verdict, frozenset(f.label for f in report.fatal_moves))

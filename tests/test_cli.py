@@ -91,3 +91,16 @@ def test_build_refuses_foreign_directory(tmp_path, capsys):
 
 def test_committed_stores_are_fresh():
     assert main(["check", "levels", "--stores", "stores", "--verify-store"]) == 0
+
+
+def test_verify_store_reports_unreadable_store(tmp_path, capsys):
+    root = tmp_path / "levels"; root.mkdir()
+    shutil.copy("levels/the-well.yaml", root)
+    stores = tmp_path / "stores"
+    assert main(["build", str(root), "--stores", str(stores)]) == 0
+    (stores / "levels" / "the-well" / "graph.json").write_bytes(b"\x00 not json {")
+    capsys.readouterr()
+    assert main(["check", str(root), "--stores", str(stores), "--verify-store"]) == 2
+    out = capsys.readouterr().out
+    assert "STALE the-well: cannot read store (" in out
+    assert "Traceback" not in out
