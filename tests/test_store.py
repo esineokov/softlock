@@ -166,6 +166,61 @@ def test_failed_build_with_failing_close_keeps_original_error(tmp_path, monkeypa
         build(tmp_path / "s")
     assert not (tmp_path / "s").exists()
 
+def _lattice(copies: list[int]):
+    """One room holding `copies[i]` items of kind i, one free exit to the goal room.
+
+    States: every combination of item counts in room a, and the same in the goal room,
+    so 2 * prod(c + 1). Many paths lead to each state, which a single variable-length
+    match has to enumerate."""
+    from softlock.model import parse_level
+    items = [f"i{k}" for k, c in enumerate(copies) for _ in range(c)]
+    return parse_level({"name": "lattice", "start": "a", "goal": {"room": "g"},
+                        "rooms": {"a": {"items": items}, "g": {}},
+                        "exits": [{"from": "a", "to": "g"}]}, "lattice")
+
+
+def test_marking_works_at_the_default_state_cap():
+    # The old single-query MARK_WINNABLE failed here with "tried to build a single value
+    # of 256 MB" (and already at 4,802 states of this shape).
+    from softlock.checks import analyze
+    from softlock.expand import DEFAULT_MAX_STATES
+    report = analyze(_lattice([9, 9, 9, 9]))
+    assert report.states == DEFAULT_MAX_STATES == 20000
+    assert report.verdict == "OK" and report.traps == ()
+
+
+def test_marking_matches_reverse_search_on_demo_levels():
+    from pathlib import Path
+
+    from softlock.bench import reference_verdict
+    for p in sorted(Path("levels").glob("*.yaml")) + sorted(Path("levels-broken").glob("*.yaml")):
+        if p.name == "expected.yaml":
+            continue
+        lv = load_level(p)
+        db = build_store(lv, expand(lv))
+        try:
+            traps = one(db, "MATCH (s:State) WHERE s.winnable IS NULL RETURN count(s) AS v")
+        finally:
+            db.close()
+        assert reference_verdict(lv, 20000)[1] == traps, p
+
+
+def test_write_batches_are_bounded_by_size(monkeypatch):
+    import softlock.store as st
+    monkeypatch.setattr(st, "BATCH_BYTES", 100)
+    rows = [{"key": "x" * 40}] * 7  # 51 bytes of JSON each: two rows exceed 100
+    assert [len(c) for c in st._batches(rows)] == [1] * 7
+    monkeypatch.setattr(st, "BATCH_BYTES", 10**6)
+    monkeypatch.setattr(st, "BATCH", 3)
+    assert [len(c) for c in st._batches(rows)] == [3, 3, 1]
+    assert list(st._batches([])) == []
+
+
+def test_marking_loop_has_a_hard_limit(monkeypatch):
+    import softlock.store as st
+    monkeypatch.setattr(st, "MARK_WINNABLE_STEP", "RETURN 1 AS c")  # never reports 0
+    with pytest.raises(RuntimeError, match=r"MARK_WINNABLE_STEP did not finish after 6 rounds \(5 states\)"):
+        build()
 
 
 def test_needs_edges_mark_names_under_not():

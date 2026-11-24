@@ -98,12 +98,24 @@ Every conclusion is a Cypher query. The queries below are copied from the code
 (`src/softlock/store.py` and `src/softlock/checks.py`); a test fails if this README and the
 code diverge.
 
-`MARK_WINNABLE` marks every state from which some goal state can be reached (run once, when the
-store is built):
+Winnable marking, run when the store is built, marks every state from which some goal state can
+be reached. `MARK_WINNABLE_SEED` marks the goal states:
 
 ```cypher
-MATCH (g:State {goal: true})<-[:MOVE*0..]-(s:State)
+MATCH (s:State {goal: true}) SET s.winnable = true
+```
+
+`MARK_WINNABLE_STEP` marks every unmarked state with a move into a marked one and returns how
+many it marked. Python runs it again until it returns 0 (at most one run per state, plus one),
+so the marks are still set by Cypher; Python only repeats the same query. It used to be one
+variable-length query (`(g:State {goal: true})<-[:MOVE*0..]-(s:State)`), but that query
+enumerates paths and exceeded Relate's 256 MB limit for a single value on a 4,802-state level.
+
+```cypher
+MATCH (s:State)-[:MOVE]->(w:State)
+WHERE w.winnable = true AND s.winnable IS NULL
 WITH DISTINCT s SET s.winnable = true
+RETURN count(s) AS c
 ```
 
 `Q_TRAPS`: trap states are the reachable states that are not winnable.

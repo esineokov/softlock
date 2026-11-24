@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import shutil
-from itertools import islice
 from pathlib import Path
 
 import relate
@@ -16,11 +15,19 @@ from softlock.expand import DEFAULT_MAX_STATES, StateGraph
 from softlock.model import Level
 
 BATCH = 2000
+BATCH_BYTES = 8 * 1024 * 1024
 _TEMPLATE = Path(__file__).parent / "_empty_json_store"
 
-MARK_WINNABLE = """\
-MATCH (g:State {goal: true})<-[:MOVE*0..]-(s:State)
-WITH DISTINCT s SET s.winnable = true"""
+# Winnable marking: the goal states, then one backward step at a time until a step marks
+# nothing. A single variable-length query (`(g {goal: true})<-[:MOVE*0..]-(s)`) enumerates
+# paths and hit Relate's 256 MB expression limit on a 4,802-state level.
+MARK_WINNABLE_SEED = "MATCH (s:State {goal: true}) SET s.winnable = true"
+
+MARK_WINNABLE_STEP = """\
+MATCH (s:State)-[:MOVE]->(w:State)
+WHERE w.winnable = true AND s.winnable IS NULL
+WITH DISTINCT s SET s.winnable = true
+RETURN count(s) AS c"""
 
 _INDEXES = (
     "CREATE INDEX state_id IF NOT EXISTS FOR (s:State) ON (s.id)",
@@ -35,8 +42,18 @@ _DUMP_EDGES = (
 
 
 def _batches(rows: list[dict]):
-    it = iter(rows)
-    while chunk := list(islice(it, BATCH)):
+    """Chunks of at most BATCH rows and about BATCH_BYTES of JSON, so one write stays well
+    under Relate's 64 MiB per-commit WAL limit even when state keys are long."""
+    chunk: list[dict] = []
+    size = 0
+    for row in rows:
+        n = len(json.dumps(row, ensure_ascii=False))
+        if chunk and (len(chunk) >= BATCH or size + n > BATCH_BYTES):
+            yield chunk
+            chunk, size = [], 0
+        chunk.append(row)
+        size += n
+    if chunk:
         yield chunk
 
 
@@ -157,6 +174,19 @@ def _write_states(db: relate.Connection, graph: StateGraph) -> None:
         )
 
 
+def _mark_winnable(db: relate.Connection, states: int) -> None:
+    """Run the seed, then repeat the step until it marks no new state.
+
+    Every round but the last marks at least one state, so states + 1 rounds always suffice;
+    the limit only guards against an engine that keeps reporting changes."""
+    db.execute(MARK_WINNABLE_SEED)
+    rounds = states + 1
+    for _ in range(rounds):
+        if db.execute(MARK_WINNABLE_STEP).single()["c"] == 0:
+            return
+    raise RuntimeError(f"MARK_WINNABLE_STEP did not finish after {rounds} rounds ({states} states)")
+
+
 def build_store(
     level: Level,
     graph: StateGraph,
@@ -187,7 +217,7 @@ def build_store(
         _write_level(db, level, graph, max_states)
         _write_states(db, graph)
         if graph.complete:
-            db.execute(MARK_WINNABLE)
+            _mark_winnable(db, len(graph.states))
         db.flush()
     except BaseException:
         try:
