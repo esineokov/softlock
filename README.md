@@ -531,7 +531,11 @@ Read this with its limits:
   timers, randomness or enemies. A softlock that depends on any of these is out of scope.
 - The number of states grows quickly with items and flags. The default cap is 20000 states
   (`--max-states` changes it); past the cap the verdict is `INCOMPLETE`, exit code 2, and no
-  claim about softlocks is made.
+  claim about softlocks is made. A level with exactly 20000 states (four item stacks in one
+  room) was checked end to end in about 8 s. Run time depends on the shape of the graph more
+  than on the state count: winnable marking runs one query per move of distance from the goal
+  (a one-way corridor of 2000 rooms took 6 s to mark), and every fatal move gets its own path
+  and reason queries (an 18954-state level with 6561 fatal moves took 22 minutes).
 - The check is only as good as the YAML: if the description of the level differs from the
   game, so does the verdict.
 - The "why" line lists other uses of the spent item (or of the changed flag or picked-up item)
