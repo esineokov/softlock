@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 import relate
 
 from softlock.checks import Q_FATAL_MOVES, Q_LEVEL, Q_STATE_COUNT, Q_TRAPS, run_checks
-from softlock.report import _plural
+from softlock.report import plural
 
 MAX_DRAWN_STATES = 400
 
@@ -31,6 +31,8 @@ Q_PIC_ROOMS = """\
 MATCH (r:Room)
 OPTIONAL MATCH (i:Item)-[:LIES_IN]->(r)
 RETURN r.name AS name, collect(i.name) AS items ORDER BY name"""
+
+Q_PIC_GOAL = "MATCH (:Goal)-[:IN_ROOM]->(r:Room) RETURN r.name AS room"
 
 Q_PIC_EXITS = """\
 MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
@@ -273,12 +275,12 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
     report = run_checks(db)
     starts = db.execute(Q_PIC_STATES).fetchall()
     start_room = next(s["room"] for s in starts if s["start"])
-    goal_rooms = {s["room"] for s in starts if s["goal"]}
+    goal_rooms = {r["room"] for r in db.execute(Q_PIC_GOAL).fetchall()}  # also when no state reaches it
 
     counts = ""
     banner = ""
     if complete:
-        counts = f", {_plural(len(report.traps), 'trap state')}, {_plural(len(report.fatal_moves), 'fatal move')}"
+        counts = f", {plural(len(report.traps), 'trap state')}, {plural(len(report.fatal_moves), 'fatal move')}"
     else:
         banner = (f'<p class="banner">INCOMPLETE: state limit {_esc(level["max_states"])} reached; '
                   "nothing is guaranteed</p>")
@@ -291,7 +293,7 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
         f"<title>SoftLock: {_esc(level['name'])}</title>"
         f"<style>{_CSS}</style></head><body>"
         f"<h1>{_esc(level['name'])}</h1>"
-        f'<p><span class="verdict">{_esc(report.verdict)}</span> ({_plural(n_states, 'state')}{counts})</p>'
+        f'<p><span class="verdict">{_esc(report.verdict)}</span> ({plural(n_states, 'state')}{counts})</p>'
         f"{banner}"
         "<h2>Room map</h2>"
         f'<div class="scroll">{_room_map(db, start_room, goal_rooms)}</div>'

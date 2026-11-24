@@ -155,3 +155,15 @@ def test_self_loop_has_arrowhead(tmp_path):
     t = out.read_text(encoding="utf-8")
     paths = len(re.findall(r'<path class="(?:exit|move)', t))
     assert paths >= 4 and paths == len(re.findall(r'</path><polygon class="head', t))
+
+
+def test_unbeatable_level_still_shows_the_goal_room(tmp_path):
+    p = tmp_path / "u.yaml"
+    p.write_text("name: u\nstart: a\ngoal: {room: c}\nrooms:\n  a: {}\n  c: {}\nexits: []\n")
+    db = _db(p)
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    assert "UNBEATABLE" in t
+    assert re.findall(r'<g class="room goal"><title>room (\w+):', t) == ["c"]

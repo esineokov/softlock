@@ -11,7 +11,7 @@ def exit_code(r: Report) -> int:
     return _EXIT[r.verdict]
 
 
-def _plural(n: int, word: str) -> str:
+def plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
@@ -53,17 +53,17 @@ def render_explain(r: Report, traps: list[dict]) -> str:
 def render(r: Report) -> str:
     lines: list[str] = []
     if r.verdict == "OK":
-        lines.append(f"{r.level}: OK  ({_plural(r.states, 'state')}, no softlocks)")
+        lines.append(f"{r.level}: OK  ({plural(r.states, 'state')}, no softlocks)")
         if r.walkthrough is not None:
             lines.append("")
             lines.append(
-                f"Shortest walkthrough ({_plural(len(r.walkthrough), 'move')}): "
+                f"Shortest walkthrough ({plural(len(r.walkthrough), 'move')}): "
                 + (", ".join(r.walkthrough) if r.walkthrough else "none, the start is already the goal")
             )
     elif r.verdict == "SOFTLOCK":
         lines.append(
-            f"{r.level}: SOFTLOCK  ({_plural(r.states, 'state')}, "
-            f"{_plural(len(r.traps), 'trap state')}, {_plural(len(r.fatal_moves), 'fatal move')})"
+            f"{r.level}: SOFTLOCK  ({plural(r.states, 'state')}, "
+            f"{plural(len(r.traps), 'trap state')}, {plural(len(r.fatal_moves), 'fatal move')})"
         )
         for f, n in fatal_groups(r):
             lines.append("")
@@ -73,7 +73,7 @@ def render(r: Report) -> str:
             lines.append(f"  why: {f.reason}")
     elif r.verdict == "UNBEATABLE":
         lines.append(
-            f"{r.level}: UNBEATABLE  ({_plural(r.states, 'state')}; "
+            f"{r.level}: UNBEATABLE  ({plural(r.states, 'state')}; "
             "the goal cannot be reached from the start)"
         )
     else:
