@@ -76,6 +76,8 @@ def expand(level: Level, max_states: int = DEFAULT_MAX_STATES) -> StateGraph:
     queue: deque[int] = deque([0])
     while queue:
         src = queue.popleft()
+        if src in goals:
+            continue  # reaching the goal ends the level: a goal state has no outgoing moves
         s = states[src]
         inv = dict(s.inv)
 

@@ -156,3 +156,19 @@ def test_render_groups_fatal_moves_by_ref():
                             "key is spent, but library->gallery still needs it")
     refs = {f.ref for f in r.fatal_moves}
     assert out.count("Fatal move:") == len(refs)
+
+
+def test_reaching_the_goal_ends_the_level():
+    lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {}, "g": {}, "pit": {}},
+              "exits": [{"from": "a", "to": "g"}, {"from": "g", "to": "pit"}]})
+    r = analyze(lv)
+    assert r.verdict == "OK" and r.traps == () and r.fatal_moves == ()
+    assert r.states == 2 and r.walkthrough == ("go a->g",)
+    assert r.dead_rooms == ("pit",)
+
+
+def test_start_is_goal_with_one_way_exit_is_ok():
+    lv = _lv({"start": "a", "goal": {"room": "a"}, "rooms": {"a": {}, "pit": {}},
+              "exits": [{"from": "a", "to": "pit"}]})
+    r = analyze(lv)
+    assert r.verdict == "OK" and r.states == 1 and r.walkthrough == ()

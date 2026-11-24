@@ -30,7 +30,9 @@ def test_two_way_cycle_terminates():
 
 
 def test_identical_items_are_not_duplicated():
-    lv = parse_level({"start": "a", "goal": {"room": "a"}, "rooms": {"a": {"items": ["coin", "coin"]}}}, "t")
+    # the goal room is never reached, so every state is expanded (a goal state would be terminal)
+    lv = parse_level({"start": "a", "goal": {"room": "b"},
+                      "rooms": {"a": {"items": ["coin", "coin"]}, "b": {}}}, "t")
     g = expand(lv)
     assert [s.inv for s in g.states] == [(), (("coin", 1),), (("coin", 2),)]
 
@@ -82,3 +84,11 @@ def test_do_without_effect_makes_no_move():
                       "actions": [{"id": "noop", "room": "a"}]}, "t")
     g = expand(lv)
     assert g.moves == [] and len(g.states) == 1 and g.goals == frozenset({0})
+
+
+def test_goal_state_is_terminal():
+    lv = parse_level({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {}, "g": {}, "pit": {}},
+                      "exits": [{"from": "a", "to": "g"}, {"from": "g", "to": "pit"}]}, "t")
+    g = expand(lv)
+    assert [s.room for s in g.states] == ["a", "g"] and g.goals == frozenset({1})
+    assert [m.label for m in g.moves] == ["go a->g"]
