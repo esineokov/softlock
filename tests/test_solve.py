@@ -50,6 +50,39 @@ def test_no_walkthrough_repeats_a_state():
     assert not any("go yard->shed" in w and "take rope in shed" not in w for w in ws)
 
 
+def test_walkthroughs_above_the_threshold_give_only_the_shortest(monkeypatch):
+    import softlock.checks as ch
+    lv = load_level("levels/the-well.yaml")  # 25 states
+    db = build_store(lv, expand(lv))
+    below = walkthroughs(db, k=3)
+    assert below == WELL_3 and not below.alternatives_skipped and below.states == 25
+    monkeypatch.setattr(ch, "WALK_MAX_STATES", 24)
+    monkeypatch.setattr(ch, "Q_WALKTHROUGHS", "this is not run")  # the pooled query must not run
+    above = walkthroughs(db, k=3)
+    # the one walkthrough is Q_SHORTEST's, the same that `check` prints
+    assert above == [ch.run_checks(db).walkthrough] and above.alternatives_skipped and above.states == 25
+    assert above[0] in WELL_3[:2]
+
+
+def test_solve_above_the_threshold_prints_one_walkthrough_and_a_note(monkeypatch, capsys):
+    import softlock.checks as ch
+    from softlock.checks import analyze
+    shortest = analyze(load_level("levels/the-well.yaml")).walkthrough
+    monkeypatch.setattr(ch, "WALK_MAX_STATES", 24)
+    assert main(["solve", "levels/the-well.yaml"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "the-well: 1 walkthrough, shortest first",
+        "1. " + ", ".join(shortest),
+        "Note: this level has 25 states; alternative walkthroughs are skipped above 24 states.",
+    ]
+
+
+def test_walk_threshold_default():
+    import softlock.checks as ch
+    assert ch.WALK_MAX_STATES == 100
+
+
 def test_walkthroughs_rejects_bad_k():
     lv = load_level("levels/the-well.yaml")
     db = build_store(lv, expand(lv))

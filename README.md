@@ -312,7 +312,12 @@ the run; any mismatch exits with `1`.
 first, found by a `SHORTEST` path query (`Q_WALKTHROUGHS`) that keeps only walkthroughs which never
 visit the same state twice, so a pointless back-and-forth is not listed as an alternative. The list is
 the `N` shortest among the first 1000 walks per goal state that the engine returns, ordered by length
-and then by move text; on a level with more shorter walks than that, some could be missed. Exit code 0
+and then by move text; on a level with more shorter walks than that, some could be missed. Relate has
+no query timeout, and this query can run for minutes when many walks are equally short (measured with
+`-k 3`: 0.9 s on the 353-state `the-manor`, but 8 s and 33 s on 162- and 200-state levels made of two
+item stacks in one room). So above 100 states (`WALK_MAX_STATES`) `solve` does not run it: it prints
+only the shortest walkthrough (the one `check` prints, from `Q_SHORTEST`) and the line
+`Note: this level has <N> states; alternative walkthroughs are skipped above 100 states.` Exit code 0
 (with a note if the level has a softlock); 1 with `no walkthrough exists` if the goal cannot be reached;
 2 for `INCOMPLETE`.
 
@@ -322,6 +327,13 @@ the-well: 3 walkthroughs, shortest first
 1. go yard->well_bottom, take gem in well_bottom, take rope in well_bottom, go well_bottom->yard, go yard->gate
 2. go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
 3. go yard->shed, take rope in shed, go shed->yard, go yard->well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+```
+
+```
+$ softlock solve levels/the-manor.yaml
+the-manor: 1 walkthrough, shortest first
+1. take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, take key in library, open library->gallery, go gallery->balcony, go balcony->garden
+Note: this level has 353 states; alternative walkthroughs are skipped above 100 states.
 ```
 
 `softlock explain LEVEL` prints the same report as `check` and then lists every trap state (room and

@@ -93,6 +93,14 @@ RETURN [m IN relationships(p) | m.label] AS steps"""
 # 353-state manor.) This is a template: its only caller, walkthroughs(), validates k.
 WALK_POOL = 1000
 
+# Above this many states walkthroughs() does not run Q_WALKTHROUGHS (Relate has no query
+# timeout, and the pooled query can run for minutes): it returns only Q_SHORTEST's walk.
+# Measured with k=3 on this project's development machine: a square item lattice (n copies
+# each of two items in one room) took 0.9 s at 98 states, 2.9 s at 128, 8.1 s at 162 and 33 s
+# at 200; the-manor (353 states) took 0.9 s. The cost depends on the number of equally short
+# walks more than on the state count, so the threshold follows the worst shape measured.
+WALK_MAX_STATES = 100
+
 Q_WALKTHROUGHS = """MATCH p = SHORTEST {pool} (s:State {{start: true}})-[:MOVE]->+(g:State {{goal: true}})
 WHERE all(n IN nodes(p) WHERE single(m IN nodes(p) WHERE m = n))
 WITH [m IN relationships(p) | m.label] AS steps
@@ -149,16 +157,31 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str, kind: str)
     return "after this move the goal can no longer be reached"
 
 
-def walkthroughs(db: relate.Connection, k: int = 3) -> list[tuple[str, ...]]:
+class Walkthroughs(list):
+    """The walkthroughs (a list of move-label tuples), plus the level's state count and
+    whether alternatives were skipped because the level has more than WALK_MAX_STATES states."""
+
+    def __init__(self, walks, states: int, alternatives_skipped: bool = False):
+        super().__init__(walks)
+        self.states = states
+        self.alternatives_skipped = alternatives_skipped
+
+
+def walkthroughs(db: relate.Connection, k: int = 3) -> Walkthroughs:
     """Up to k different walkthroughs that never repeat a state, shortest first.
 
     Empty if the goal is unreachable; a start that is already the goal gives one walkthrough
-    of zero moves."""
+    of zero moves. Above WALK_MAX_STATES states only the shortest walkthrough (Q_SHORTEST) is
+    returned and `alternatives_skipped` is set."""
     if type(k) is not int or not 1 <= k <= 20:
         raise ValueError(f"k must be an integer from 1 to 20, got {k!r}")
+    states = db.execute(Q_STATE_COUNT).single()["n"]
     if _rows(db, Q_START)[0]["goal"] is True:
-        return [()]  # the one walkthrough of zero moves; paths need at least one move
-    return [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(pool=WALK_POOL), k=k)]
+        return Walkthroughs([()], states)  # the one walkthrough of zero moves; paths need a move
+    if states > WALK_MAX_STATES:
+        return Walkthroughs([tuple(r["steps"]) for r in _rows(db, Q_SHORTEST)], states, True)
+    return Walkthroughs(
+        [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(pool=WALK_POOL), k=k)], states)
 
 
 def run_checks(db: relate.Connection) -> Report:

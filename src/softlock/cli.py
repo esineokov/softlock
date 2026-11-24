@@ -12,6 +12,7 @@ from pathlib import Path
 import relate
 import yaml
 
+from softlock import checks
 from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, walkthroughs
 from softlock.expand import DEFAULT_MAX_STATES, expand
@@ -218,6 +219,9 @@ def cmd_solve(args: argparse.Namespace) -> int:
     print(f"{report.level}: {len(found)} walkthrough{'' if len(found) == 1 else 's'}, shortest first")
     for i, w in enumerate(found, 1):
         print(f"{i}. " + (", ".join(w) if w else "(no moves: the start is already the goal)"))
+    if found.alternatives_skipped:
+        print(f"Note: this level has {found.states} states; "
+              f"alternative walkthroughs are skipped above {checks.WALK_MAX_STATES} states.")
     if softlocked:
         print("Note: this level has a softlock; run 'softlock check' for the fatal move.")
     return 0
