@@ -308,18 +308,20 @@ the run; any mismatch exits with `1`.
 
 ### Walkthroughs and explanations
 
-`softlock solve LEVEL [-k N]` prints up to `N` (1 to 20, default 3) different walkthroughs, shortest
-first, found by a `SHORTEST` path query (`Q_WALKTHROUGHS`) that keeps only walkthroughs which never
-visit the same state twice, so a pointless back-and-forth is not listed as an alternative. The list is
-the `N` shortest among the first 1000 walks per goal state that the engine returns, ordered by length
-and then by move text; on a level with more shorter walks than that, some could be missed.
+`softlock solve LEVEL [-k N] [--timeout SECONDS]` prints up to `N` (1 to 20, default 3) different
+walkthroughs, shortest first. The first is always the shortest walkthrough that `check` prints
+(`Q_SHORTEST`). The others come from a `SHORTEST` path query (`Q_WALKTHROUGHS`) that keeps only
+walkthroughs which never visit the same state twice, so a pointless back-and-forth is not listed as an
+alternative: the `N` shortest among the first 1000 walks per goal state that the engine returns, ordered
+by length and then by move text, without the one already listed; on a level with more shorter walks than
+that, some could be missed.
 
 This query can run for minutes when many walks are equally short (measured with `-k 3`: 0.9 s on the
-353-state `the-manor`, but 33 s on a 200-state level of two item stacks in one room), and Relate has no
-query timeout. So `solve` first takes the single shortest walkthrough (`Q_SHORTEST`, the one `check`
-prints) and then, for `N` above 1, runs `Q_WALKTHROUGHS` in a child process that builds its own
-in-memory store from the level file. It waits at most `--timeout SECONDS` (1 to 600, default 10); after
-that it kills the child and prints the shortest walkthrough with the line
+353-state `the-manor`, but 33 s on the 200-state `levels-extra/two-stacks.yaml`), and Relate has no
+query timeout. So for `N` above 1, `solve` runs it in a child process that loads the level file and
+builds its own in-memory store. It waits at most `--timeout SECONDS` (1 to 600, default 10), and the
+limit covers the whole child, rebuilding the level's graph included; after that it kills the child and
+prints the shortest walkthrough with the line
 `Note: alternative walkthroughs took longer than <N> s and were skipped; showing the shortest one.`
 If the child fails, the line is `Note: alternative walkthroughs could not be computed (<reason>).`
 Exit code 0 (with a note if the level has a softlock); 1 with `no walkthrough exists` if the goal cannot
@@ -328,8 +330,8 @@ be reached; 2 for `INCOMPLETE`.
 ```
 $ softlock solve levels/the-well.yaml
 the-well: 3 walkthroughs, shortest first
-1. go yard->well_bottom, take gem in well_bottom, take rope in well_bottom, go well_bottom->yard, go yard->gate
-2. go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+1. go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+2. go yard->well_bottom, take gem in well_bottom, take rope in well_bottom, go well_bottom->yard, go yard->gate
 3. go yard->shed, take rope in shed, go shed->yard, go yard->well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
 ```
 
@@ -341,10 +343,10 @@ the-manor: 3 walkthroughs, shortest first
 3. go hall->library, take key in library, go library->hall, take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, open library->gallery, go gallery->balcony, go balcony->garden
 ```
 
-On the 200-state two-stacks level (18 items in room `a`, a free exit to the goal room `g`):
+On `levels-extra/two-stacks.yaml` (200 states: 18 items in room `a`, a free exit to the goal room `g`):
 
 ```
-$ softlock solve two-stacks.yaml
+$ softlock solve levels-extra/two-stacks.yaml
 two-stacks: 1 walkthrough, shortest first
 1. go a->g
 Note: alternative walkthroughs took longer than 10 s and were skipped; showing the shortest one.
@@ -488,6 +490,7 @@ commands also pass locally on Windows 11.
 |---|---|
 | `levels/` | Levels that must be clean (`OK`). |
 | `levels-broken/` | Deliberately broken versions, plus `expected.yaml` with the verdict and fatal moves checked by hand. |
+| `levels-extra/` | Illustrative levels used in this README (for example the slow `solve` case); the CI workflow does not check them and they have no committed stores. |
 | `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
 | `bench/results.md` | The measured result below. |
 

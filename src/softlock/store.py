@@ -42,12 +42,12 @@ _DUMP_EDGES = (
 
 
 def _batches(rows: list[dict]):
-    """Chunks of at most BATCH rows and about BATCH_BYTES of JSON, so one write stays well
+    """Chunks of at most BATCH rows and about BATCH_BYTES of UTF-8 JSON, so one write stays well
     under Relate's 64 MiB per-commit WAL limit even when state keys are long."""
     chunk: list[dict] = []
     size = 0
     for row in rows:
-        n = len(json.dumps(row, ensure_ascii=False))
+        n = len(json.dumps(row, ensure_ascii=False).encode("utf-8"))
         if chunk and (len(chunk) >= BATCH or size + n > BATCH_BYTES):
             yield chunk
             chunk, size = [], 0

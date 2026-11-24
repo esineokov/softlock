@@ -1,0 +1,12 @@
+# Two stacks of nine items in one room and a free exit to the goal: 200 states. Every order of
+# picking items up is a different walk, so the alternative-walkthrough query is slow here
+# (about 33 s with -k 3); `softlock solve` shows its time limit on this level.
+# Illustrative only: levels-extra/ is not checked by the CI gate.
+name: two-stacks
+start: a
+goal: {room: g}
+rooms:
+  a: {items: [x, x, x, x, x, x, x, x, x, y, y, y, y, y, y, y, y, y]}
+  g: {}
+exits:
+  - {from: a, to: g}

@@ -211,11 +211,15 @@ def _alternative_walkthroughs(
     seconds. Returns (walks, None) on success, else (None, the note to print). The child uses
     an in-memory store only, so killing it leaves nothing behind; it is always reaped."""
     env = dict(os.environ, DO_NOT_TRACK="1", RELATE_TELEMETRY="0")
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "softlock._walk_worker", str(level), str(k)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        env=env, text=True, encoding="utf-8", errors="replace",
-    )
+    try:
+        # -P: the current folder is not put on the child's import path
+        proc = subprocess.Popen(
+            [sys.executable, "-P", "-m", "softlock._walk_worker", str(level), str(k)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=env, text=True, encoding="utf-8", errors="replace",
+        )
+    except OSError as e:
+        return None, f"Note: alternative walkthroughs could not be computed (cannot start the worker: {e})."
     try:
         out, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -263,7 +267,9 @@ def cmd_solve(args: argparse.Namespace) -> int:
     if args.k > 1 and found != [()]:
         more, note = _alternative_walkthroughs(Path(args.level), args.k, args.timeout)
         if more:
-            found = more
+            # walkthrough 1 stays the Q_SHORTEST walk that `check` prints; every pooled walk is
+            # at least as long, so the list is still shortest first
+            found = found + [w for w in more if w != found[0]][:args.k - 1]
     print(f"{report.level}: {len(found)} walkthrough{'' if len(found) == 1 else 's'}, shortest first")
     for i, w in enumerate(found, 1):
         print(f"{i}. " + (", ".join(w) if w else "(no moves: the start is already the goal)"))
@@ -459,3 +465,6 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except relate.Error as e:  # a store problem ends as `error: ...`, exit 2, not a traceback
         return _error(e)
+    except KeyboardInterrupt:  # Ctrl-C: a worker child was already killed and reaped
+        print("interrupted", file=sys.stderr)
+        return 130

@@ -192,17 +192,28 @@ def test_marking_works_at_the_default_state_cap():
 def test_marking_matches_reverse_search_on_demo_levels():
     from pathlib import Path
 
-    from softlock.bench import reference_verdict
+    from collections import deque
     for p in sorted(Path("levels").glob("*.yaml")) + sorted(Path("levels-broken").glob("*.yaml")):
         if p.name == "expected.yaml":
             continue
         lv = load_level(p)
-        db = build_store(lv, expand(lv))
+        g = expand(lv)
+        back: dict[int, list[int]] = {}
+        for m in g.moves:
+            back.setdefault(m.dst, []).append(m.src)
+        can_win, todo = set(g.goals), deque(g.goals)
+        while todo:
+            for prev in back.get(todo.popleft(), ()):
+                if prev not in can_win:
+                    can_win.add(prev)
+                    todo.append(prev)
+        db = build_store(lv, g)
         try:
-            traps = one(db, "MATCH (s:State) WHERE s.winnable IS NULL RETURN count(s) AS v")
+            marked = {r["id"] for r in db.execute(
+                "MATCH (s:State) WHERE s.winnable = true RETURN s.id AS id").fetchall()}
         finally:
             db.close()
-        assert reference_verdict(lv, 20000)[1] == traps, p
+        assert marked == can_win, p
 
 
 def test_write_batches_are_bounded_by_size(monkeypatch):
@@ -214,6 +225,10 @@ def test_write_batches_are_bounded_by_size(monkeypatch):
     monkeypatch.setattr(st, "BATCH", 3)
     assert [len(c) for c in st._batches(rows)] == [3, 3, 1]
     assert list(st._batches([])) == []
+    # the limit counts UTF-8 bytes: 30 Cyrillic letters are 30 characters but 60 bytes
+    monkeypatch.setattr(st, "BATCH_BYTES", 100)
+    wide = [{"k": "я" * 30}] * 2  # 69 bytes of JSON each (39 characters)
+    assert [len(c) for c in st._batches(wide)] == [1, 1]
 
 
 def test_marking_loop_has_a_hard_limit(monkeypatch):

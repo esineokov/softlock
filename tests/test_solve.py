@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 
 from softlock.checks import walkthroughs
@@ -63,9 +65,11 @@ class _Spy:
 
         import softlock.cli as cli
         self.procs = []
+        self.cmds = []
         real = subprocess.Popen
 
         def popen(cmd, *a, **k):
+            self.cmds.append(list(cmd))
             p = real(command or cmd, *a, **k)
             self.procs.append(p)
             return p
@@ -79,11 +83,55 @@ def test_walk_timeout_default():
 
 def test_solve_the_manor_shows_three_walkthroughs(monkeypatch, capsys):
     spy = _Spy(monkeypatch)
-    assert main(["solve", "levels/the-manor.yaml"]) == 0
+    assert main(["solve", "levels/the-manor.yaml", "--timeout", "600"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "the-manor: 3 walkthroughs, shortest first"
     assert [x[:3] for x in out[1:]] == ["1. ", "2. ", "3. "]
     assert len(spy.procs) == 1 and spy.procs[0].poll() == 0
+    assert spy.cmds[0][:4] == [sys.executable, "-P", "-m", "softlock._walk_worker"]
+
+
+@pytest.mark.parametrize("level", ["levels/the-well.yaml", "levels/the-manor.yaml"])
+@pytest.mark.parametrize("k", [1, 3])
+def test_solve_walkthrough_1_is_the_one_check_prints(level, k, capsys):
+    from softlock.checks import analyze
+    shortest = analyze(load_level(level)).walkthrough
+    assert main(["solve", level, "-k", str(k), "--timeout", "600"]) == 0
+    lines = [x.split(". ", 1)[1] for x in capsys.readouterr().out.splitlines() if x[:1].isdigit()]
+    assert lines[0] == ", ".join(shortest)
+    assert len(lines) == k and len(set(lines)) == len(lines)
+    assert [x.count(", ") for x in lines] == sorted(x.count(", ") for x in lines)
+
+
+def test_solve_popen_failure_falls_back(monkeypatch, capsys):
+    import softlock.cli as cli
+
+    def broken(*a, **k):
+        raise OSError("no such interpreter")
+    monkeypatch.setattr(cli.subprocess, "Popen", broken)
+    assert main(["solve", "levels/the-well.yaml"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "the-well: 1 walkthrough, shortest first",
+        "1. " + ", ".join(_well_shortest()),
+        "Note: alternative walkthroughs could not be computed (cannot start the worker: no such interpreter).",
+    ]
+
+
+def test_ctrl_c_exits_130_without_traceback(monkeypatch, capsys):
+    import softlock.cli as cli
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(cli, "run_checks", interrupted)
+    assert main(["solve", "levels/the-well.yaml"]) == 130
+    captured = capsys.readouterr()
+    assert captured.err == "interrupted\n" and "Traceback" not in captured.out
+
+
+def test_two_stacks_example_level():
+    from softlock.checks import analyze
+    r = analyze(load_level("levels-extra/two-stacks.yaml"))
+    assert (r.verdict, r.states, r.walkthrough) == ("OK", 200, ("go a->g",))
 
 
 def test_solve_k1_runs_no_worker(monkeypatch, capsys):
@@ -150,7 +198,7 @@ def test_walkthroughs_rejects_bad_k():
 
 
 def test_solve_and_explain_cli(capsys):
-    assert main(["solve", "levels/one-key-two-doors.yaml"]) == 0
+    assert main(["solve", "levels/one-key-two-doors.yaml", "--timeout", "600"]) == 0
     assert "1. take key in kitchen, open kitchen->garden" in capsys.readouterr().out
     assert main(["explain", "levels-broken/one-key-two-doors.yaml"]) == 1
     out = capsys.readouterr().out
@@ -158,7 +206,7 @@ def test_solve_and_explain_cli(capsys):
 
 
 def test_solve_k_limits_count(capsys):
-    assert main(["solve", "levels/the-well.yaml", "-k", "2"]) == 0
+    assert main(["solve", "levels/the-well.yaml", "-k", "2", "--timeout", "600"]) == 0
     lines = [x for x in capsys.readouterr().out.splitlines() if x[:1].isdigit()]
     assert len(lines) == 2
 
@@ -253,14 +301,14 @@ def test_bad_level_file(capsys):
 
 
 def test_solve_softlock_level_notes_softlock(capsys):
-    assert main(["solve", "levels-broken/the-well.yaml"]) == 0
+    assert main(["solve", "levels-broken/the-well.yaml", "--timeout", "600"]) == 0
     out = capsys.readouterr().out
     assert "1. " in out
     assert "Note: this level has a softlock; run 'softlock check' for the fatal move." in out
 
 
 def test_solve_clean_level_has_no_note(capsys):
-    assert main(["solve", "levels/the-well.yaml"]) == 0
+    assert main(["solve", "levels/the-well.yaml", "--timeout", "600"]) == 0
     assert "Note:" not in capsys.readouterr().out
 
 
