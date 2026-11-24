@@ -1,4 +1,4 @@
-"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect` and `bench`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect`, `suggest` and `bench`."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from softlock.model import Level, LevelError, load_level
 from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
+from softlock.suggest import suggest
 
 EXPECT_FILE = "expected.yaml"
 
@@ -267,6 +268,31 @@ def cmd_bisect(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_suggest(args: argparse.Namespace) -> int:
+    try:
+        p = Path(args.level)
+        if not p.is_file():
+            raise LevelError(f"{p}: no such file")
+        level = load_level(p)
+        verdict = analyze(level).verdict
+        found = suggest(level)
+    except (LevelError, ValueError, OSError) as e:
+        return _error(e)
+    if verdict == "OK":
+        print("nothing to fix")
+        return 0
+    if verdict != "SOFTLOCK":
+        print(f"nothing to suggest: the level is {verdict}")
+        return 2 if verdict == "INCOMPLETE" else 1
+    if not found:
+        print("no single edit of the supported kinds fixes this level")
+        return 1
+    print("Single edits that remove every softlock:")
+    for i, text in enumerate(found, 1):
+        print(f"{i}. {text}")
+    return 1
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -342,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
     bs = sub.add_parser("bisect", help="find the commit that introduced a softlock into a level file")
     bs.add_argument("level", help="a level file tracked by git")
     bs.set_defaults(func=cmd_bisect)
+
+    sg = sub.add_parser("suggest", help="list single edits after which the level has no softlock")
+    sg.add_argument("level", help="a level file")
+    sg.set_defaults(func=cmd_suggest)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

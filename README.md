@@ -354,6 +354,29 @@ Fatal move: open kitchen->cellar
   why: key is spent, but kitchen->garden still needs it
 ```
 
+### Single-edit suggestions
+
+`softlock suggest LEVEL` lists single edits after which SoftLock reports no softlocks in that level.
+Which edits to try comes from the fatal moves of the original report: add one more copy of a spent item
+to a room where it already lies, make a one-way exit two-way, or make a door not consume the item that
+a fatal move spent. Each candidate is applied to a copy of the level and checked again from scratch with
+the same analysis as `check`; only candidates whose verdict is `OK` are listed (at most 5, from at most
+200 re-checks). The list is ordered: item edits, then two-way edits, then door edits, each alphabetically.
+
+A suggestion means "after this one edit, SoftLock reports no softlocks", not "this is the right design
+fix": the edit may change how the level plays, and a level with no suggestion may still be fixable some
+other way. For an `OK` level it prints `nothing to fix` and exits with 0; for an `UNBEATABLE` or
+`INCOMPLETE` level it prints why there is nothing to suggest and exits with 1 or 2. For a `SOFTLOCK`
+level it exits with 1, because the level as written is still broken.
+
+```
+$ softlock suggest levels-broken/the-manor.yaml
+Single edits that remove every softlock:
+1. add one more 'key' to hall
+2. add one more 'key' to pantry
+3. make hall->cellar not consume 'key'
+```
+
 ### Checking every change
 
 `.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,
