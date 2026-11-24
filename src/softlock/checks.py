@@ -31,7 +31,8 @@ RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS 
 # with the level graph. A needer is an exit or action that a winning path uses, or the goal.
 # Skipped: the move itself, a door already open in the source state, the other side of the
 # door being opened, and an action whose flags are all already set (that use was made).
-Q_REASON = """MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+Q_REASON = """\
+MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
@@ -49,7 +50,8 @@ ORDER BY needed_by"""
 # winning path uses (an exit or action on a winnable -> winnable move), or the goal.
 # It establishes only that the changed name appears in the needer's `requires`; it does not
 # evaluate the expression, so it does not prove that this change is what closes the needer.
-Q_REASON_CHANGED = """MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+Q_REASON_CHANGED = """\
+MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 MATCH (via)-[r:SETS|IS_A]->(n)
 WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
   AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))

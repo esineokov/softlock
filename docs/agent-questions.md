@@ -6,7 +6,7 @@ each spend it). The agent gets two tools, `get_schema` and `read_cypher`; it can
 
 Each question below is answered by one plain Cypher query that the agent sends through
 `read_cypher`. The rows shown are what the store returns. A test runs every query on the
-committed store and requires at least one row.
+committed store and compares the result with exactly these rows.
 
 ## Why is this a trap?
 

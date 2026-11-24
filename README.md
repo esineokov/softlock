@@ -1,7 +1,7 @@
 # SoftLock
 
 SoftLock reads a game level written as YAML (rooms, items, locked doors, switches), builds every
-situation a player can reach, stores that state graph in a [Relate](https://github.com/relatedb/relate)
+situation a player can reach (up to a state cap), stores that state graph in a [Relate](https://github.com/relatedb/relate)
 embedded graph database, and uses Cypher queries to find the move after which the level can no
 longer be finished: a softlock.
 
@@ -45,8 +45,7 @@ Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
 
 A softlock is a state the player can reach but cannot win from, and the game does not say so:
 the last key went into the wrong door, or the player dropped into a pit with no way back.
-Players often find these first; developers mostly look for them by hand, because a playtest
-only walks the paths someone thought of.
+A playtest only walks the paths someone thought of, so such a state can stay unnoticed.
 
 SoftLock is for people whose levels depend on where the player is and what they carry:
 small teams and solo developers, authors of adventure games, puzzle games and metroidvania-like
@@ -216,14 +215,20 @@ open kitchen->cellar [{'lost': 'key', 'needed_by': 'kitchen->garden'}]
 ## Setup and run
 
 Python 3.12. No server, no account, no keys; SoftLock makes no network calls (installing the
-dependencies from PyPI does). The commands below are for Windows (PowerShell); on Linux or
-macOS activate the venv with `source .venv/bin/activate`.
+dependencies from PyPI does).
 
 ```
 git clone <this repository> softlock
 cd softlock
+
+# Windows (PowerShell)
 python -m venv .venv
 .venv\Scripts\activate
+
+# Linux or macOS
+python3 -m venv .venv
+source .venv/bin/activate
+
 pip install -e ".[dev]"
 
 softlock check levels-broken
@@ -351,8 +356,8 @@ on the committed store `stores/levels-broken/one-key-two-doors`. The agent gets 
 separate download from the [Relate releases](https://github.com/relatedb/relate/releases); it must
 be on your `PATH`, and the config is meant to be used from the repository root. [docs/agent-questions.md](docs/agent-questions.md) lists four questions (why
 a state is a trap, which move is fatal, what else needs the spent item, how many states are still
-winnable), each with the Cypher an agent would run and the rows the store returns. I ran the server
-by hand over stdio with Relate 1.2.0 and these queries; I have not tested any particular AI client.
+winnable), each with the Cypher an agent would run and the rows the store returns. The server was
+checked by hand over stdio with Relate 1.2.0 and these queries; no particular AI client has been tested.
 Everything else in SoftLock works without an agent.
 
 ### Which commit broke the level
@@ -428,7 +433,7 @@ Single edits that remove every softlock:
 `softlock check levels --stores stores --verify-store` (the real levels must be clean and their
 stores fresh), and `softlock check levels-broken --expect levels-broken/expected.yaml` (the
 broken levels must produce exactly the expected findings). A level edit that introduces a
-softlock fails the run.
+softlock is designed to fail the run.
 
 So far these four commands have been run only locally, on Windows 11, where they pass. The
 workflow has not yet been run on GitHub Actions.
@@ -448,29 +453,32 @@ exits with `2` if the committed store no longer matches the YAML.
 
 Level format, in short: `rooms` hold `items`; `exits` go `from`/`to` a room and may have
 `requires` (an expression over items and flags: `and`, `or`, `not`, parentheses, `key >= 2`),
-`consumes` (items spent on use; such an exit is a door that stays open afterwards), `sets`
-(flags) and `both: true` for a two-way passage; `actions` (`id`, `room`, `requires`,
+`consumes` (items spent on use; such an exit is a door that stays open afterwards, and an
+opened door ignores `requires` from then on), `door` (a name, only together with `consumes`:
+exits with the same `door` name open together), `sets` (flags) and `both: true` for a two-way
+passage (with `consumes`, both directions share one door); `actions` (`id`, `room`, `requires`,
 `consumes`, `sets`) are things done in a room, like pulling a lever; `goal` is a room,
-optionally with `requires`.
+optionally with `requires`. Reaching the goal ends the level: no move is made from a goal
+state, so what happens after the goal is never reported as a softlock.
 
 ## Measured result
 
 From `bench/results.md`, reproduced with `softlock bench --count 200 --seed 1 --out bench/results.md`
-(200 generated levels, seeds 1..200, 0 incomplete, state cap 5000 per level, 3.7 s).
+(200 generated levels, seeds 1..200, 0 incomplete, state cap 5000 per level, 3.5 s).
 
 | Check | Says "level is fine" | Of those, softlocked |
 |---|---|---|
-| A winning playthrough exists | 155 of 200 | 34 |
-| Goal room reachable on the room map (weak baseline, see below) | 200 of 200 | 79 (softlocked or unbeatable) |
+| A winning playthrough exists | 155 of 200 | 30 |
+| Goal room reachable on the room map (weak baseline, see below) | 200 of 200 | 75 (softlocked or unbeatable) |
 
-The main number: 155 levels have a winning playthrough, and 34 of them still contain a softlock
-that the winning-playthrough check does not report (`missed_by_winnable` = 34). SoftLock finds
-a trap state in each of those 34 levels and calls 121 levels fine.
+The main number: 155 levels have a winning playthrough, and 30 of them still contain a softlock
+that the winning-playthrough check does not report (`missed_by_winnable` = 30). SoftLock finds
+a trap state in each of those 30 levels and calls 125 levels fine.
 
 Read this with its limits:
 
 - The levels are **synthetic**: random room maps with consumable keys, not real game levels.
-- The map-reachability baseline (`missed_by_map` = 79) is trivial by construction of the
+- The map-reachability baseline (`missed_by_map` = 75) is trivial by construction of the
   generator: the map is always a connected tree walkable both ways, so it passes every level.
   It is not evidence of anything.
 - Cross-check: SoftLock's Cypher verdict and trap count equal an independent pure-Python search
