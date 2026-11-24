@@ -234,14 +234,24 @@ def _check_names(level: Level) -> None:
         check(f"action {a.id}", a.requires, a.consumes)
 
 
+def parse_level_text(text: str, name: str, source: str | None = None) -> Level:
+    """Parse the YAML text of a level; `source` (default `name`) prefixes parse errors."""
+    where = source if source is not None else name
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise LevelError(f"{where}: cannot parse YAML: {e}") from e
+    if not isinstance(data, dict):
+        raise LevelError(f"{where}: top level must be a mapping")
+    return parse_level(data, name)
+
+
 def load_level(path: str | os.PathLike) -> Level:
     p = Path(path)
     try:
-        data = yaml.safe_load(p.read_bytes().decode("utf-8"))
+        text = p.read_bytes().decode("utf-8")
     except OSError as e:
         raise LevelError(f"{p}: cannot read file: {e.strerror or e}") from e
-    except (yaml.YAMLError, UnicodeDecodeError) as e:
+    except UnicodeDecodeError as e:
         raise LevelError(f"{p}: cannot parse YAML: {e}") from e
-    if not isinstance(data, dict):
-        raise LevelError(f"{p}: top level must be a mapping")
-    return parse_level(data, p.stem)
+    return parse_level_text(text, p.stem, str(p))

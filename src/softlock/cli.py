@@ -1,4 +1,4 @@
-"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture` and `bench`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect` and `bench`."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import yaml
 from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, walkthroughs
 from softlock.expand import DEFAULT_MAX_STATES, expand
+from softlock.history import HistoryError, bisect
 from softlock.model import Level, LevelError, load_level
 from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
@@ -246,6 +247,26 @@ def cmd_picture(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bisect(args: argparse.Namespace) -> int:
+    level = Path(args.level)
+    try:
+        result = bisect(str(level), str(level.resolve().parent))
+    except (HistoryError, LevelError, ValueError, OSError) as e:
+        return _error(e)
+    found = result.found
+    if found is None:
+        if result.first_verdict == "OK":
+            print("no softlock was ever introduced")
+        else:
+            print("no good-to-bad transition found "
+                  f"(the first version is already {result.first_verdict})")
+        return 0
+    print(f"first bad commit: {found.sha[:7]} {found.subject} -> {found.verdict}")
+    print()
+    print(render(found.report) if found.report else found.detail)
+    return 1
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -317,6 +338,10 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("level", help="a level file")
     pc.add_argument("-o", "--out", required=True, metavar="FILE.html", help="the HTML file to write")
     pc.set_defaults(func=cmd_picture)
+
+    bs = sub.add_parser("bisect", help="find the commit that introduced a softlock into a level file")
+    bs.add_argument("level", help="a level file tracked by git")
+    bs.set_defaults(func=cmd_bisect)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

@@ -326,6 +326,34 @@ winnable), each with the Cypher an agent would run and the rows the store return
 by hand over stdio with Relate 1.2.0 and these queries; I have not tested any particular AI client.
 Everything else in SoftLock works without an agent.
 
+### Which commit broke the level
+
+`softlock bisect LEVEL` finds the commit that introduced a softlock into a level file tracked by git.
+It reads the commits of the file oldest to newest (`git log --follow`, so a rename is followed), takes
+each version with `git show <commit>:<path>`, runs the same analysis on it as `check`, and stops at the
+earliest commit whose verdict is not `OK` while the previous version was `OK`. A version that does not
+parse counts as `INVALID`, which is also not `OK`. It prints `first bad commit: <sha7> <subject> -> <verdict>`
+and the report of that version, and exits with 1. If the first version of the file is already not `OK`
+there is nothing to compare it with, so the scan goes on for a later `OK` to not-`OK` step; if there is
+none it prints `no good-to-bad transition found (the first version is already <verdict>)`, and if every
+version is `OK` it prints `no softlock was ever introduced`; both exit with 0. Errors (git not installed,
+not a repository, file not tracked, path outside the repository) exit with 2.
+
+Only committed versions are looked at: an uncommitted edit in the working tree is ignored. The scan is
+linear, one analysis per commit of the file, and only read-only git commands are used (`rev-parse`, `log`,
+`show`). The run below is from a throwaway repository with three commits of one level file:
+
+```
+$ softlock bisect levels/kitchen.yaml
+first bad commit: 807cb6a move the key -> SOFTLOCK
+
+one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
+
+Fatal move: open kitchen->cellar
+  how to get there: take key in kitchen
+  why: key is spent, but kitchen->garden still needs it
+```
+
 ### Checking every change
 
 `.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,
