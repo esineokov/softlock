@@ -288,6 +288,27 @@ Trap states (2), from which the goal can no longer be reached:
   state 4: room kitchen, carrying nothing
 ```
 
+### Picture of the graphs
+
+`softlock picture LEVEL -o FILE.html` writes one standalone HTML file: no JavaScript, no external
+resources, inline CSS and two inline SVG pictures (it also prints when opened from disk). The first is
+the room map (start room with a thick border, goal room gold, each exit labelled with what it
+requires). The second is the state graph: the column of a state is its distance from the start in
+moves, the row is the order of its id; green states can still reach the goal, red states are traps,
+gold is the goal, the start has a thick ring, and each fatal move is a thick red arrow with its label.
+Hover a state for its room, inventory and flags. The colours come from `Q_TRAPS` and `Q_FATAL_MOVES`;
+the drawing only does the layout. Above 400 states the state graph is not drawn and the file says
+`state graph too large to draw (N states)`; an `INCOMPLETE` level gets a banner and no red or green.
+The exit code is 0 whenever the file was written, whatever the verdict.
+
+```
+softlock picture levels-broken/one-key-two-doors.yaml -o docs/one-key-two-doors.html
+```
+
+The result: [docs/one-key-two-doors.html](docs/one-key-two-doors.html) (screenshot below).
+
+![Room map and state graph of one-key-two-doors](docs/one-key-two-doors.png)
+
 ### Checking every change
 
 `.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,

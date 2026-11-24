@@ -1,4 +1,4 @@
-"""Command line: `softlock build`, `check`, `solve`, `explain` and `bench`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture` and `bench`."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, walkthroughs
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.model import Level, LevelError, load_level
+from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
 
@@ -224,6 +225,24 @@ def cmd_explain(args: argparse.Namespace) -> int:
     return exit_code(report)
 
 
+def cmd_picture(args: argparse.Namespace) -> int:
+    try:
+        _, db = _open_level(args.level)
+    except (LevelError, ValueError, OSError) as e:
+        return _error(e)
+    try:
+        text = render_html(db)
+    finally:
+        db.close()
+    out = Path(args.out)
+    try:
+        out.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as e:
+        return _error(f"{out}: cannot write: {e.strerror or e}")
+    print(f"wrote {out}")
+    return 0
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -290,6 +309,11 @@ def main(argv: list[str] | None = None) -> int:
     ex = sub.add_parser("explain", help="explain each fatal move of a level and list its trap states")
     ex.add_argument("level", help="a level file")
     ex.set_defaults(func=cmd_explain)
+
+    pc = sub.add_parser("picture", help="write a standalone HTML picture of the level and state graphs")
+    pc.add_argument("level", help="a level file")
+    pc.add_argument("-o", "--out", required=True, metavar="FILE.html", help="the HTML file to write")
+    pc.set_defaults(func=cmd_picture)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

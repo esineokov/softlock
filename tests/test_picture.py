@@ -1,0 +1,99 @@
+import re
+
+import pytest
+
+from softlock.cli import main
+from softlock.expand import expand
+from softlock.model import load_level
+from softlock.picture import render_html
+from softlock.store import build_store
+
+
+def _db(path, max_states=20000):
+    level = load_level(path)
+    return build_store(level, expand(level, max_states), ":memory:", max_states)
+
+
+def test_picture_is_standalone(tmp_path):
+    out = tmp_path / "p.html"
+    assert main(["picture", "levels-broken/one-key-two-doors.yaml", "-o", str(out)]) == 0
+    t = out.read_text(encoding="utf-8")
+    assert t.count("<svg") == 2 and "http" not in t.replace("http://www.w3.org", "")
+    assert t.count('class="state trap"') == 2 and t.count('class="move fatal"') == 1
+    assert "open kitchen-&gt;cellar" in t
+
+
+def test_no_script_no_external_resources():
+    db = _db("levels-broken/one-key-two-doors.yaml")
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    low = t.lower()
+    for bad in ("<script", "<link", "<img", "@import", "url(", "src=", "href=", "onload"):
+        assert bad not in low
+    assert "->" not in re.sub(r"<[^>]*>", "", t).replace("-&gt;", "")  # every arrow in text is escaped
+
+
+def test_state_tooltips_and_legend():
+    db = _db("levels-broken/one-key-two-doors.yaml")
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    assert "<title>state 1: room kitchen, carrying key</title>" in t
+    assert "state 2: room cellar, carrying nothing, flags open:kitchen-&gt;cellar (trap" in t
+    assert "Legend" in t and 'class="state goal"' in t and 'class="start-ring"' in t
+
+
+def test_clean_level_has_no_traps_or_fatal_moves():
+    db = _db("levels/the-well.yaml")
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    assert t.count("<svg") == 2 and 'class="state trap"' not in t and 'class="move fatal"' not in t
+    assert 'class="state win"' in t
+
+
+def test_start_is_goal(tmp_path):
+    p = tmp_path / "x.yaml"
+    p.write_text("name: x\nstart: a\ngoal: {room: a}\nrooms:\n  a: {}\nexits: []\n")
+    out = tmp_path / "x.html"
+    assert main(["picture", str(p), "-o", str(out)]) == 0
+    t = out.read_text(encoding="utf-8")
+    assert t.count('class="state goal"') == 1 and t.count('class="start-ring"') == 1
+    assert 'class="move' not in t
+
+
+def test_too_many_states_not_drawn():
+    db = _db("levels/the-well.yaml")
+    try:
+        t = render_html(db, max_drawn_states=10)
+    finally:
+        db.close()
+    assert "state graph too large to draw (25 states)" in t
+    assert t.count("<svg") == 1 and 'class="state ' not in t
+
+
+def test_incomplete_level_is_flagged_and_not_coloured():
+    db = _db("levels/the-well.yaml", max_states=5)
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    assert "INCOMPLETE: state limit 5 reached; nothing is guaranteed" in t
+    assert 'class="state trap"' not in t and 'class="state win"' not in t
+    assert 'class="move fatal"' not in t
+
+
+def test_picture_exit_zero_for_softlock_and_errors(tmp_path, capsys):
+    out = tmp_path / "m.html"
+    assert main(["picture", "levels-broken/the-manor.yaml", "-o", str(out)]) == 0
+    assert out.read_text(encoding="utf-8").count('class="move fatal"') == 6
+    capsys.readouterr()
+    assert main(["picture", str(tmp_path / "nope.yaml"), "-o", str(out)]) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+    bad_out = tmp_path / "no-such-dir" / "x.html"
+    assert main(["picture", "levels-broken/the-well.yaml", "-o", str(bad_out)]) == 2
+    assert "error: " in capsys.readouterr().err
