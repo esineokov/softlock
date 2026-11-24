@@ -93,13 +93,10 @@ RETURN [m IN relationships(p) | m.label] AS steps"""
 # 353-state manor.) This is a template: its only caller, walkthroughs(), validates k.
 WALK_POOL = 1000
 
-# Above this many states walkthroughs() does not run Q_WALKTHROUGHS (Relate has no query
-# timeout, and the pooled query can run for minutes): it returns only Q_SHORTEST's walk.
-# Measured with k=3 on this project's development machine: a square item lattice (n copies
-# each of two items in one room) took 0.9 s at 98 states, 2.9 s at 128, 8.1 s at 162 and 33 s
-# at 200; the-manor (353 states) took 0.9 s. The cost depends on the number of equally short
-# walks more than on the state count, so the threshold follows the worst shape measured.
-WALK_MAX_STATES = 100
+# Fatal moves that get a path and a reason (the per-move queries dominate the run time on big
+# softlocked levels); every fatal move is still listed. Measured: an 18,954-state level with
+# 6,561 fatal moves took 22 minutes when every one was explained.
+MAX_EXPLAINED = 200
 
 Q_WALKTHROUGHS = """MATCH p = SHORTEST {pool} (s:State {{start: true}})-[:MOVE]->+(g:State {{goal: true}})
 WHERE all(n IN nodes(p) WHERE single(m IN nodes(p) WHERE m = n))
@@ -114,8 +111,8 @@ class FatalMove:
     label: str
     ref: str
     consumed: tuple[str, ...]
-    path: tuple[str, ...]
-    reason: str
+    path: tuple[str, ...] | None  # None (with reason): not explained, beyond MAX_EXPLAINED
+    reason: str | None
 
 
 @dataclass(frozen=True)
@@ -129,6 +126,7 @@ class Report:
     dead_items: tuple[str, ...]
     walkthrough: tuple[str, ...] | None
     max_states: int = 0
+    explained: int = 0  # how many fatal moves have a path and a reason
 
 
 def _rows(db: relate.Connection, q: str, **params) -> list:
@@ -157,31 +155,27 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str, kind: str)
     return "after this move the goal can no longer be reached"
 
 
-class Walkthroughs(list):
-    """The walkthroughs (a list of move-label tuples), plus the level's state count and
-    whether alternatives were skipped because the level has more than WALK_MAX_STATES states."""
-
-    def __init__(self, walks, states: int, alternatives_skipped: bool = False):
-        super().__init__(walks)
-        self.states = states
-        self.alternatives_skipped = alternatives_skipped
-
-
-def walkthroughs(db: relate.Connection, k: int = 3) -> Walkthroughs:
+def walkthroughs(db: relate.Connection, k: int = 3) -> list[tuple[str, ...]]:
     """Up to k different walkthroughs that never repeat a state, shortest first.
 
     Empty if the goal is unreachable; a start that is already the goal gives one walkthrough
-    of zero moves. Above WALK_MAX_STATES states only the shortest walkthrough (Q_SHORTEST) is
-    returned and `alternatives_skipped` is set."""
+    of zero moves.
+
+    Warning: Q_WALKTHROUGHS can run for minutes when many walks are equally short (a 200-state
+    level took 33 s), and Relate has no query timeout. `softlock solve` therefore runs this in a
+    child process that it kills after a time limit (see softlock._walk_worker)."""
     if type(k) is not int or not 1 <= k <= 20:
         raise ValueError(f"k must be an integer from 1 to 20, got {k!r}")
-    states = db.execute(Q_STATE_COUNT).single()["n"]
     if _rows(db, Q_START)[0]["goal"] is True:
-        return Walkthroughs([()], states)  # the one walkthrough of zero moves; paths need a move
-    if states > WALK_MAX_STATES:
-        return Walkthroughs([tuple(r["steps"]) for r in _rows(db, Q_SHORTEST)], states, True)
-    return Walkthroughs(
-        [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(pool=WALK_POOL), k=k)], states)
+        return [()]  # the one walkthrough of zero moves; paths need at least one move
+    return [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(pool=WALK_POOL), k=k)]
+
+
+def shortest_walkthrough(db: relate.Connection) -> list[tuple[str, ...]]:
+    """The single shortest walkthrough (Q_SHORTEST, fast), as a list of zero or one walks."""
+    if _rows(db, Q_START)[0]["goal"] is True:
+        return [()]
+    return [tuple(r["steps"]) for r in _rows(db, Q_SHORTEST)]
 
 
 def run_checks(db: relate.Connection) -> Report:
@@ -201,17 +195,21 @@ def run_checks(db: relate.Connection) -> Report:
     if start["winnable"] is not True:
         return Report(name, "UNBEATABLE", states, traps, (), dead_rooms, dead_items, None, cap)
 
+    def explain(r: dict) -> tuple[tuple[str, ...], str]:
+        path = _steps(db, Q_PATH_TO_STATE, "Q_PATH_TO_STATE", id=r["src"]) if r["src"] != start["id"] else ()
+        return path, _reason(db, r["src"], r["dst"], r["dst_room"], r["kind"])
+
+    # Q_FATAL_MOVES orders by (src, label); ids follow BFS discovery, so the explained moves
+    # are the ones closest to the start.
+    rows = _rows(db, Q_FATAL_MOVES)
+    explained = min(len(rows), MAX_EXPLAINED)
     fatal = tuple(
-        FatalMove(
-            src=r["src"], dst=r["dst"], label=r["label"], ref=r["ref"],
-            consumed=tuple(r["consumed"] or ()),
-            path=_steps(db, Q_PATH_TO_STATE, "Q_PATH_TO_STATE", id=r["src"]) if r["src"] != start["id"] else (),
-            reason=_reason(db, r["src"], r["dst"], r["dst_room"], r["kind"]),
-        )
-        for r in _rows(db, Q_FATAL_MOVES)
+        FatalMove(r["src"], r["dst"], r["label"], r["ref"], tuple(r["consumed"] or ()),
+                  *(explain(r) if i < explained else (None, None)))
+        for i, r in enumerate(rows)
     )
     if traps:
-        return Report(name, "SOFTLOCK", states, traps, fatal, dead_rooms, dead_items, None, cap)
+        return Report(name, "SOFTLOCK", states, traps, fatal, dead_rooms, dead_items, None, cap, explained)
     walkthrough = () if start["goal"] is True else _steps(db, Q_SHORTEST, "Q_SHORTEST")
     return Report(name, "OK", states, (), (), dead_rooms, dead_items, walkthrough, cap)
 

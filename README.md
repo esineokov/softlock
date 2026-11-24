@@ -312,14 +312,18 @@ the run; any mismatch exits with `1`.
 first, found by a `SHORTEST` path query (`Q_WALKTHROUGHS`) that keeps only walkthroughs which never
 visit the same state twice, so a pointless back-and-forth is not listed as an alternative. The list is
 the `N` shortest among the first 1000 walks per goal state that the engine returns, ordered by length
-and then by move text; on a level with more shorter walks than that, some could be missed. Relate has
-no query timeout, and this query can run for minutes when many walks are equally short (measured with
-`-k 3`: 0.9 s on the 353-state `the-manor`, but 8 s and 33 s on 162- and 200-state levels made of two
-item stacks in one room). So above 100 states (`WALK_MAX_STATES`) `solve` does not run it: it prints
-only the shortest walkthrough (the one `check` prints, from `Q_SHORTEST`) and the line
-`Note: this level has <N> states; alternative walkthroughs are skipped above 100 states.` Exit code 0
-(with a note if the level has a softlock); 1 with `no walkthrough exists` if the goal cannot be reached;
-2 for `INCOMPLETE`.
+and then by move text; on a level with more shorter walks than that, some could be missed.
+
+This query can run for minutes when many walks are equally short (measured with `-k 3`: 0.9 s on the
+353-state `the-manor`, but 33 s on a 200-state level of two item stacks in one room), and Relate has no
+query timeout. So `solve` first takes the single shortest walkthrough (`Q_SHORTEST`, the one `check`
+prints) and then, for `N` above 1, runs `Q_WALKTHROUGHS` in a child process that builds its own
+in-memory store from the level file. It waits at most `--timeout SECONDS` (1 to 600, default 10); after
+that it kills the child and prints the shortest walkthrough with the line
+`Note: alternative walkthroughs took longer than <N> s and were skipped; showing the shortest one.`
+If the child fails, the line is `Note: alternative walkthroughs could not be computed (<reason>).`
+Exit code 0 (with a note if the level has a softlock); 1 with `no walkthrough exists` if the goal cannot
+be reached; 2 for `INCOMPLETE`.
 
 ```
 $ softlock solve levels/the-well.yaml
@@ -331,9 +335,19 @@ the-well: 3 walkthroughs, shortest first
 
 ```
 $ softlock solve levels/the-manor.yaml
-the-manor: 1 walkthrough, shortest first
+the-manor: 3 walkthroughs, shortest first
 1. take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, take key in library, open library->gallery, go gallery->balcony, go balcony->garden
-Note: this level has 353 states; alternative walkthroughs are skipped above 100 states.
+2. go hall->library, take key in library, go library->hall, open hall->study, do pull_lever, go study->hall, take key in hall, go hall->library, open library->gallery, go gallery->balcony, go balcony->garden
+3. go hall->library, take key in library, go library->hall, take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, open library->gallery, go gallery->balcony, go balcony->garden
+```
+
+On the 200-state two-stacks level (18 items in room `a`, a free exit to the goal room `g`):
+
+```
+$ softlock solve two-stacks.yaml
+two-stacks: 1 walkthrough, shortest first
+1. go a->g
+Note: alternative walkthroughs took longer than 10 s and were skipped; showing the shortest one.
 ```
 
 `softlock explain LEVEL` prints the same report as `check` and then lists every trap state (room and
@@ -532,10 +546,15 @@ Read this with its limits:
 - The number of states grows quickly with items and flags. The default cap is 20000 states
   (`--max-states` changes it); past the cap the verdict is `INCOMPLETE`, exit code 2, and no
   claim about softlocks is made. A level with exactly 20000 states (four item stacks in one
-  room) was checked end to end in about 8 s. Run time depends on the shape of the graph more
-  than on the state count: winnable marking runs one query per move of distance from the goal
-  (a one-way corridor of 2000 rooms took 6 s to mark), and every fatal move gets its own path
-  and reason queries (an 18954-state level with 6561 fatal moves took 22 minutes).
+  room) was checked end to end in about 8 s; a softlocked 18954-state level with 6561 fatal
+  moves in about 36 s.
+- Winnable marking runs one query per move of distance from the goal, so very deep graphs are
+  slow to build: a one-way corridor of 2000 rooms took 5.8 s to mark (0.18 s with the old
+  single query, which fails on wide graphs instead).
+- Only the first 200 fatal moves (`MAX_EXPLAINED`, closest to the start first) get "how to get
+  there" and "why"; the rest are counted and grouped but show `(not computed)`, and the report
+  ends with a `Note:` line saying how many were explained. The verdict, trap states and the list
+  of fatal moves are always complete.
 - The check is only as good as the YAML: if the description of the level differs from the
   game, so does the verdict.
 - The "why" line lists other uses of the spent item (or of the changed flag or picked-up item)

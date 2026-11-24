@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from softlock import checks
 from softlock.checks import FatalMove, Report
 
 _EXIT = {"OK": 0, "SOFTLOCK": 1, "UNBEATABLE": 1, "INCOMPLETE": 2}
@@ -21,14 +22,22 @@ def warning_lines(r: Report) -> list[str]:
 
 
 def fatal_groups(r: Report) -> list[tuple[FatalMove, int]]:
-    """One entry per exit/item/action that is fatal: its shortest occurrence and the count."""
+    """One entry per exit/item/action that is fatal: its shortest explained occurrence (any
+    occurrence if none is explained) and the count of all occurrences."""
     groups: dict[str, list[FatalMove]] = {}
     for f in r.fatal_moves:
         groups.setdefault(f.ref, []).append(f)
-    return [(min(m, key=lambda x: (len(x.path), x.src)), len(m)) for m in groups.values()]
+    out = []
+    for m in groups.values():
+        explained = [x for x in m if x.path is not None]
+        shown = min(explained, key=lambda x: (len(x.path), x.src)) if explained else min(m, key=lambda x: x.src)
+        out.append((shown, len(m)))
+    return out
 
 
 def _how_to_get_there(f: FatalMove) -> str:
+    if f.path is None:
+        return "  how to get there: (not computed)"
     return "  how to get there: " + (", ".join(f.path) if f.path else "from the start")
 
 
@@ -70,7 +79,7 @@ def render(r: Report) -> str:
             note = (f"  (fatal in {n} different situations; the shortest is shown)" if n > 1 else "")
             lines.append(f"Fatal move: {f.label}{note}")
             lines.append(_how_to_get_there(f))
-            lines.append(f"  why: {f.reason}")
+            lines.append(f"  why: {f.reason if f.reason is not None else '(not computed)'}")
     elif r.verdict == "UNBEATABLE":
         lines.append(
             f"{r.level}: UNBEATABLE  ({plural(r.states, 'state')}; "
@@ -82,4 +91,8 @@ def render(r: Report) -> str:
     if warnings:
         lines.append("")
         lines.extend(warnings)
+    if r.verdict == "SOFTLOCK" and r.explained < len(r.fatal_moves):
+        lines.append("")
+        lines.append(f"Note: {r.explained} of {len(r.fatal_moves)} fatal moves were explained "
+                     f"(limit {checks.MAX_EXPLAINED}); the verdict and the list of fatal moves are complete.")
     return "\n".join(lines)

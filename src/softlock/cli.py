@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import subprocess
 import sys
 import time
 from datetime import date
@@ -12,9 +14,8 @@ from pathlib import Path
 import relate
 import yaml
 
-from softlock import checks
 from softlock.bench import render_results, run_bench, summarize
-from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, walkthroughs
+from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, shortest_walkthrough
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.history import HistoryError, bisect
 from softlock.model import Level, LevelError, load_level
@@ -24,6 +25,10 @@ from softlock.store import build_store, fingerprint, open_store
 from softlock.suggest import find_fixes
 
 EXPECT_FILE = "expected.yaml"
+
+# `solve` waits this long (seconds, `--timeout`) for the pooled walkthrough query, which runs
+# in a child process because Relate has no query timeout.
+WALK_TIMEOUT_S = 10
 
 
 def collect_levels(path: str | os.PathLike) -> list[Path]:
@@ -199,6 +204,44 @@ def _open_level(path: str) -> tuple[Level, relate.Connection]:
     return level, _build(level, ":memory:")
 
 
+def _alternative_walkthroughs(
+    level: Path, k: int, timeout: int
+) -> tuple[list[tuple[str, ...]] | None, str | None]:
+    """Run walkthroughs(db, k) in a child process (softlock._walk_worker) for at most `timeout`
+    seconds. Returns (walks, None) on success, else (None, the note to print). The child uses
+    an in-memory store only, so killing it leaves nothing behind; it is always reaped."""
+    env = dict(os.environ, DO_NOT_TRACK="1", RELATE_TELEMETRY="0")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "softlock._walk_worker", str(level), str(k)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, text=True, encoding="utf-8", errors="replace",
+    )
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()  # reap the child: no zombie, pipes closed
+        return None, (f"Note: alternative walkthroughs took longer than {timeout} s and were skipped; "
+                      "showing the shortest one.")
+    except BaseException:
+        proc.kill()
+        proc.communicate()
+        raise
+    try:
+        result = json.loads(out.strip().splitlines()[-1]) if out.strip() else None
+    except ValueError:
+        result = None
+    if isinstance(result, dict) and proc.returncode == 0 and isinstance(result.get("walks"), list):
+        return [tuple(w) for w in result["walks"]], None
+    if isinstance(result, dict) and isinstance(result.get("error"), str):
+        reason = result["error"].splitlines()[0][:200]
+    elif proc.returncode != 0 and not out.strip():
+        reason = f"the worker exited with code {proc.returncode} and no result"
+    else:
+        reason = "the worker returned no readable result"
+    return None, f"Note: alternative walkthroughs could not be computed ({reason})."
+
+
 def cmd_solve(args: argparse.Namespace) -> int:
     try:
         _, db = _open_level(args.level)
@@ -212,16 +255,20 @@ def cmd_solve(args: argparse.Namespace) -> int:
         if report.verdict == "UNBEATABLE":
             print(f"{report.level}: no walkthrough exists")
             return 1
-        found = walkthroughs(db, args.k)
+        found = shortest_walkthrough(db)  # fast, so there is always an answer
         softlocked = report.verdict == "SOFTLOCK"
     finally:
         db.close()
+    note = None
+    if args.k > 1 and found != [()]:
+        more, note = _alternative_walkthroughs(Path(args.level), args.k, args.timeout)
+        if more:
+            found = more
     print(f"{report.level}: {len(found)} walkthrough{'' if len(found) == 1 else 's'}, shortest first")
     for i, w in enumerate(found, 1):
         print(f"{i}. " + (", ".join(w) if w else "(no moves: the start is already the goal)"))
-    if found.alternatives_skipped:
-        print(f"Note: this level has {found.states} states; "
-              f"alternative walkthroughs are skipped above {checks.WALK_MAX_STATES} states.")
+    if note:
+        print(note)
     if softlocked:
         print("Note: this level has a softlock; run 'softlock check' for the fatal move.")
     return 0
@@ -348,6 +395,13 @@ def _k_value(value: str) -> int:
     return n
 
 
+def _timeout_value(value: str) -> int:
+    n = int(value)
+    if not 1 <= n <= 600:
+        raise argparse.ArgumentTypeError("must be an integer from 1 to 600")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="softlock", description="Find softlocks in game levels.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -370,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
     sv = sub.add_parser("solve", help="print up to k different walkthroughs of a level")
     sv.add_argument("level", help="a level file")
     sv.add_argument("-k", type=_k_value, default=3, help="how many walkthroughs, 1 to 20 (default: 3)")
+    sv.add_argument("--timeout", type=_timeout_value, default=WALK_TIMEOUT_S, metavar="SECONDS",
+                    help=f"time limit for alternative walkthroughs, 1 to 600 (default: {WALK_TIMEOUT_S})")
     sv.set_defaults(func=cmd_solve)
 
     ex = sub.add_parser("explain", help="explain each fatal move of a level and list its trap states")

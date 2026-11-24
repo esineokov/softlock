@@ -50,37 +50,95 @@ def test_no_walkthrough_repeats_a_state():
     assert not any("go yard->shed" in w and "take rope in shed" not in w for w in ws)
 
 
-def test_walkthroughs_above_the_threshold_give_only_the_shortest(monkeypatch):
-    import softlock.checks as ch
-    lv = load_level("levels/the-well.yaml")  # 25 states
-    db = build_store(lv, expand(lv))
-    below = walkthroughs(db, k=3)
-    assert below == WELL_3 and not below.alternatives_skipped and below.states == 25
-    monkeypatch.setattr(ch, "WALK_MAX_STATES", 24)
-    monkeypatch.setattr(ch, "Q_WALKTHROUGHS", "this is not run")  # the pooled query must not run
-    above = walkthroughs(db, k=3)
-    # the one walkthrough is Q_SHORTEST's, the same that `check` prints
-    assert above == [ch.run_checks(db).walkthrough] and above.alternatives_skipped and above.states == 25
-    assert above[0] in WELL_3[:2]
-
-
-def test_solve_above_the_threshold_prints_one_walkthrough_and_a_note(monkeypatch, capsys):
-    import softlock.checks as ch
+def _well_shortest():
     from softlock.checks import analyze
-    shortest = analyze(load_level("levels/the-well.yaml")).walkthrough
-    monkeypatch.setattr(ch, "WALK_MAX_STATES", 24)
-    assert main(["solve", "levels/the-well.yaml"]) == 0
+    return analyze(load_level("levels/the-well.yaml")).walkthrough  # Q_SHORTEST, as `check` prints
+
+
+class _Spy:
+    """Wrap subprocess.Popen in the CLI to see the worker processes it started."""
+
+    def __init__(self, monkeypatch, command=None):
+        import subprocess
+
+        import softlock.cli as cli
+        self.procs = []
+        real = subprocess.Popen
+
+        def popen(cmd, *a, **k):
+            p = real(command or cmd, *a, **k)
+            self.procs.append(p)
+            return p
+        monkeypatch.setattr(cli.subprocess, "Popen", popen)
+
+
+def test_walk_timeout_default():
+    import softlock.cli as cli
+    assert cli.WALK_TIMEOUT_S == 10
+
+
+def test_solve_the_manor_shows_three_walkthroughs(monkeypatch, capsys):
+    spy = _Spy(monkeypatch)
+    assert main(["solve", "levels/the-manor.yaml"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out == [
+    assert out[0] == "the-manor: 3 walkthroughs, shortest first"
+    assert [x[:3] for x in out[1:]] == ["1. ", "2. ", "3. "]
+    assert len(spy.procs) == 1 and spy.procs[0].poll() == 0
+
+
+def test_solve_k1_runs_no_worker(monkeypatch, capsys):
+    spy = _Spy(monkeypatch)
+    assert main(["solve", "levels/the-well.yaml", "-k", "1"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "the-well: 1 walkthrough, shortest first", "1. " + ", ".join(_well_shortest())]
+    assert spy.procs == []
+
+
+def test_solve_timeout_kills_the_worker_and_shows_the_shortest(monkeypatch, capsys):
+    import sys
+    spy = _Spy(monkeypatch, [sys.executable, "-c", "import time; time.sleep(60)"])
+    assert main(["solve", "levels/the-well.yaml", "--timeout", "1"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
         "the-well: 1 walkthrough, shortest first",
-        "1. " + ", ".join(shortest),
-        "Note: this level has 25 states; alternative walkthroughs are skipped above 24 states.",
+        "1. " + ", ".join(_well_shortest()),
+        "Note: alternative walkthroughs took longer than 1 s and were skipped; showing the shortest one.",
     ]
+    assert len(spy.procs) == 1 and spy.procs[0].poll() is not None  # killed and reaped
 
 
-def test_walk_threshold_default():
-    import softlock.checks as ch
-    assert ch.WALK_MAX_STATES == 100
+@pytest.mark.parametrize("code, reason", [
+    ("import sys; sys.exit(3)", "the worker exited with code 3 and no result"),
+    ("print('not json')", "the worker returned no readable result"),
+    ("import json; print(json.dumps({'error': 'boom'})); raise SystemExit(1)", "boom"),
+])
+def test_solve_worker_failure_falls_back(monkeypatch, capsys, code, reason):
+    import sys
+    spy = _Spy(monkeypatch, [sys.executable, "-c", code])
+    assert main(["solve", "levels/the-well.yaml"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "the-well: 1 walkthrough, shortest first",
+        "1. " + ", ".join(_well_shortest()),
+        f"Note: alternative walkthroughs could not be computed ({reason}).",
+    ]
+    assert spy.procs[0].poll() is not None
+
+
+def test_worker_reports_errors_as_json(tmp_path, capfd):
+    import json
+
+    from softlock import _walk_worker
+    assert _walk_worker.main([str(tmp_path / "missing.yaml"), "3"]) == 1
+    out, err = capfd.readouterr()
+    assert "missing.yaml" in json.loads(out)["error"] and err == ""
+    assert _walk_worker.main(["levels/the-well.yaml", "3"]) == 0
+    assert json.loads(capfd.readouterr().out) == {"walks": [list(w) for w in WELL_3]}
+
+
+@pytest.mark.parametrize("t", ["0", "601", "x"])
+def test_solve_timeout_out_of_range(t, capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["solve", "levels/the-well.yaml", "--timeout", t])
+    assert e.value.code == 2
 
 
 def test_walkthroughs_rejects_bad_k():
