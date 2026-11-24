@@ -1,7 +1,7 @@
 """Find the commit that introduced a softlock into a level file (`softlock bisect`).
 
 Only read-only git commands are used (`rev-parse`, `log`, `show`), always as an argument list
-without a shell, with every path after `--`. The working tree is never touched, so an
+without a shell, with every path after `--` and read as a literal file name, not a pattern. The working tree is never touched, so an
 uncommitted edit of the level is not looked at.
 """
 
@@ -25,13 +25,13 @@ class Finding:
     sha: str
     subject: str
     verdict: str
+    path: str  # the file's path in the repository at that commit
     report: Report | None  # None when the version does not parse
     detail: str  # why it does not parse (empty otherwise)
 
 
 @dataclass(frozen=True)
 class Bisect:
-    versions: int
     first_verdict: str
     found: Finding | None
 
@@ -39,7 +39,8 @@ class Bisect:
 def _git(repo: str, *args: str) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
-            ["git", "-C", repo, "-c", "core.quotepath=off", *args],
+            ["git", "--literal-pathspecs", "-C", repo, "-c", "core.quotePath=false",
+             "-c", "log.showSignature=false", "-c", "color.ui=false", *args],
             capture_output=True, shell=False, check=False,
         )
     except FileNotFoundError as e:
@@ -57,21 +58,24 @@ def _toplevel(repo: str) -> str:
         raise HistoryError(f"{repo}: no such directory")
     done = _git(repo, "rev-parse", "--show-toplevel")
     if done.returncode != 0:
-        raise HistoryError(f"{repo}: not a git repository")
+        why = _text(done.stderr) or "not a git repository"
+        raise HistoryError(f"{repo}: {why}")
     return _text(done.stdout)
 
 
 def _versions(top: str, rel: str) -> list[tuple[str, str, str]]:
     """`(sha, subject, path at that commit)`, oldest first, following renames."""
-    done = _git(top, "log", "--follow", "--diff-filter=d", "--name-only",
-                "--format=%x00%H%x09%s", "--", rel)
+    # --first-parent: "previous version" is the first-parent predecessor, also across merges.
+    # -z: names come NUL-terminated, never C-quoted.
+    done = _git(top, "log", "--follow", "--first-parent", "--diff-filter=d", "--name-only", "-z",
+                "--format=%x01%H%x09%s%x02", "--", rel)
     if done.returncode != 0:
         raise HistoryError(f"cannot read the history of {rel}: {_text(done.stderr)}")
     out = []
-    for chunk in done.stdout.decode("utf-8", errors="replace").split("\0")[1:]:
-        head, _, names = chunk.partition("\n")
+    for chunk in done.stdout.decode("utf-8", errors="replace").split("\x01")[1:]:
+        head, _, rest = chunk.partition("\x02")
         sha, _, subject = head.partition("\t")
-        path = next((n for n in names.splitlines() if n.strip()), rel)
+        path = rest.removeprefix("\0\n").split("\0")[0] or rel
         out.append((sha, subject, path))
     if not out:
         raise HistoryError(f"{rel}: no history (the file is not tracked, or was never committed)")
@@ -85,18 +89,19 @@ def _check(top: str, sha: str, subject: str, path: str, name: str) -> Finding:
     try:
         level = parse_level_text(shown.stdout.decode("utf-8"), name)
     except UnicodeDecodeError as e:
-        return Finding(sha, subject, "INVALID", None, f"cannot decode as UTF-8: {e}")
+        return Finding(sha, subject, "INVALID", path, None, f"cannot decode as UTF-8: {e}")
     except LevelError as e:
-        return Finding(sha, subject, "INVALID", None, str(e))
+        return Finding(sha, subject, "INVALID", path, None, str(e))
     report = analyze(level)
-    return Finding(sha, subject, report.verdict, report, "")
+    return Finding(sha, subject, report.verdict, path, report, "")
 
 
 def bisect(level_path: str, repo: str = ".") -> Bisect:
-    """Scan the commits of the file oldest to newest and stop at the first OK -> not OK step."""
+    """Scan the commits of the file (first-parent line) oldest to newest and stop at the first OK -> not OK step."""
     top = _toplevel(repo)
     real_top = Path(os.path.realpath(top))
-    target = Path(os.path.realpath(level_path))
+    level = Path(level_path)
+    target = Path(os.path.realpath(level.parent)) / level.name  # the file itself may be a link
     try:
         rel = target.relative_to(real_top).as_posix()
     except ValueError:
@@ -104,14 +109,14 @@ def bisect(level_path: str, repo: str = ".") -> Bisect:
     commits = _versions(top, rel)
     previous = None
     first_verdict = ""
-    for n, (sha, subject, path) in enumerate(commits, 1):
+    for sha, subject, path in commits:
         found = _check(top, sha, subject, path, target.stem)
         if previous is None:
             first_verdict = found.verdict
         elif previous == "OK" and found.verdict != "OK":
-            return Bisect(n, first_verdict, found)
+            return Bisect(first_verdict, found)
         previous = found.verdict
-    return Bisect(len(commits), first_verdict, None)
+    return Bisect(first_verdict, None)
 
 
 def first_bad_commit(level_path: str, repo: str = ".") -> tuple[str, str, str] | None:

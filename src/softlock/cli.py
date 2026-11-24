@@ -265,6 +265,10 @@ def cmd_bisect(args: argparse.Namespace) -> int:
     print(f"first bad commit: {found.sha[:7]} {found.subject} -> {found.verdict}")
     print()
     print(render(found.report) if found.report else found.detail)
+    # ":/" makes the path relative to the repository root, whatever the current folder is
+    spec = f":/{found.path}"
+    print()
+    print(f"Confirm with: git show {found.sha[:7]} -- " + (f'"{spec}"' if " " in spec else spec))
     return 1
 
 
@@ -380,4 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     n.set_defaults(func=cmd_bench)
 
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a commit subject or file name may not fit the console
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     return args.func(args)
