@@ -1,2 +1,3 @@
 # Relate stores must stay byte-exact: CRLF conversion breaks the lock files.
 stores/** -text
+stores/**/graph.json diff=json
