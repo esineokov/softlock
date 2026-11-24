@@ -158,12 +158,17 @@ def build_store(
     """
     if max_states is None:
         max_states = DEFAULT_MAX_STATES if graph.complete else len(graph.states)
+    created: Path | None = None
     if str(path) == ":memory:":
         db = relate.connect(":memory:")
     else:
-        p = Path(path)
-        _prepare_directory(p)
-        db = relate.connect(str(p))
+        created = Path(path)
+        _prepare_directory(created)
+        try:
+            db = relate.connect(str(created))
+        except BaseException:
+            shutil.rmtree(created, ignore_errors=True)
+            raise
     try:
         for q in _INDEXES:
             db.execute(q)
@@ -173,7 +178,12 @@ def build_store(
             db.execute(MARK_WINNABLE)
         db.flush()
     except BaseException:
-        db.close()
+        try:
+            db.close()
+        except Exception:
+            pass  # do not mask the original error
+        if created is not None:
+            shutil.rmtree(created, ignore_errors=True)
         raise
     return db
 

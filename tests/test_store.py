@@ -91,3 +91,77 @@ def test_schema_details():
     assert one(db, "MATCH (i:Item)-[:LIES_IN]->(:Room {name: 'kitchen'}) RETURN i.id AS v") == "kitchen/key#0"
     assert one(db, "MATCH (:Item)-[:IS_A]->(k:ItemKind) RETURN k.name AS v") == "key"
     assert one(db, "MATCH (:Exit {id: 'kitchen->cellar'})-[n:NEEDS]->() RETURN count(n) AS v") == 1
+
+
+def test_graph_json_is_complete_before_close(tmp_path):
+    p = tmp_path / "s"
+    db = build(p)
+    try:
+        total = one(db, "MATCH (n) RETURN count(n) AS v")
+        data = json.loads((p / "graph.json").read_text(encoding="utf-8"))
+        assert len(data["nodes"]) == total > 5
+    finally:
+        db.close()
+
+
+def test_max_states_is_stored():
+    lv = load_level(LV)
+    db = build_store(lv, expand(lv), max_states=1234)
+    assert one(db, "MATCH (l:Level) RETURN l.max_states AS v") == 1234
+
+
+def test_incomplete_graph_stores_cap():
+    lv = load_level(LV)
+    g = expand(lv, max_states=3)
+    db = build_store(lv, g)
+    assert one(db, "MATCH (l:Level) RETURN l.max_states AS v") == 3
+
+
+def test_fingerprint_equal_for_same_content_built_separately():
+    assert fingerprint(build()) == fingerprint(build())
+
+
+def test_fingerprint_differs_when_graph_differs():
+    lv = load_level(LV)
+    fixed = load_level("levels/one-key-two-doors.yaml")
+    a = fingerprint(build_store(lv, expand(lv)))
+    b = fingerprint(build_store(fixed, expand(fixed)))
+    assert a != b
+
+
+def test_failed_build_leaves_no_store(tmp_path, monkeypatch):
+    import softlock.store as st
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(st, "_write_states", boom)
+    p = tmp_path / "s"
+    with pytest.raises(RuntimeError, match="boom"):
+        build(p)
+    assert not p.exists()
+
+
+def test_failed_build_with_failing_close_keeps_original_error(tmp_path, monkeypatch):
+    import relate
+
+    import softlock.store as st
+
+    real = relate.connect
+
+    class Bad:
+        def __init__(self, db):
+            self._db = db
+
+        def __getattr__(self, n):
+            return getattr(self._db, n)
+
+        def close(self):
+            self._db.close()
+            raise OSError("close failed")
+
+    monkeypatch.setattr(st.relate, "connect", lambda *a, **k: Bad(real(*a, **k)))
+    monkeypatch.setattr(st, "_write_states", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError, match="boom"):
+        build(tmp_path / "s")
+    assert not (tmp_path / "s").exists()
