@@ -49,10 +49,15 @@ def _candidates(level: Level, fatal: tuple[FatalMove, ...]) -> Iterator[tuple[st
     no_cost: dict[str, Level] = {}
     for f in fatal:
         for kind in f.consumed:
+            in_rooms = False
             for room, items in level.rooms.items():
                 if kind in items:
+                    in_rooms = True
                     rooms = {**level.rooms, room: items + (kind,)}
                     add[f"add one more '{kind}' to {room}"] = replace(level, rooms=rooms)
+            if not in_rooms and kind in level.inventory:
+                add[f"add one more '{kind}' to the start inventory"] = replace(
+                    level, inventory=level.inventory + (kind,))
         e = by_id.get(f.ref)
         if e is None:
             continue

@@ -15,7 +15,7 @@ from softlock.expr import Expr, ExprError, parse
 RESERVED_PREFIX = "open:"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _KEYWORDS = frozenset({"true", "and", "or", "not"})
-_TOP_KEYS = {"name", "start", "goal", "rooms", "exits", "actions"}
+_TOP_KEYS = {"name", "start", "goal", "inventory", "rooms", "exits", "actions"}
 _GOAL_KEYS = {"room", "requires"}
 _ROOM_KEYS = {"items"}
 _EXIT_KEYS = {"from", "to", "requires", "consumes", "sets", "door", "both"}
@@ -61,10 +61,11 @@ class Level:
     rooms: dict[str, tuple[str, ...]]
     exits: tuple[Exit, ...]
     actions: tuple[Action, ...]
+    inventory: tuple[str, ...] = ()  # carried from the start, repeated by quantity
 
     @property
     def item_kinds(self) -> frozenset[str]:
-        return frozenset(i for items in self.rooms.values() for i in items)
+        return frozenset(i for items in self.rooms.values() for i in items) | frozenset(self.inventory)
 
     @property
     def flags(self) -> frozenset[str]:
@@ -137,6 +138,13 @@ def parse_level(data: dict, name: str) -> Level:
         _only_keys(body, _ROOM_KEYS, f"room {rname}")
         rooms[rname] = _names(body.get("items"), f"room {rname} items")
 
+    raw_inventory = data.get("inventory")
+    if raw_inventory is None:
+        raw_inventory = []
+    if not isinstance(raw_inventory, list):
+        raise LevelError(f"inventory: expected a list of item names, got {raw_inventory!r}")
+    inventory = tuple(_name(v, "inventory") for v in raw_inventory)
+
     start = _room(rooms, data["start"], "start")
     goal = Goal(
         _room(rooms, data["goal"].get("room"), "goal"),
@@ -206,7 +214,7 @@ def parse_level(data: dict, name: str) -> Level:
     level = Level(
         name=str(data.get("name") or name),
         start=start, goal=goal, rooms=rooms,
-        exits=tuple(exits), actions=tuple(actions),
+        exits=tuple(exits), actions=tuple(actions), inventory=inventory,
     )
     _check_names(level)
     return level

@@ -34,6 +34,8 @@ RETURN r.name AS name, collect(i.name) AS items ORDER BY name"""
 
 Q_PIC_GOAL = "MATCH (:Goal)-[:IN_ROOM]->(r:Room) RETURN r.name AS room"
 
+Q_PIC_INVENTORY = "MATCH (l:Level) RETURN l.inventory AS inventory"
+
 Q_PIC_EXITS = """\
 MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
 RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.door AS door
@@ -276,6 +278,8 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
     starts = db.execute(Q_PIC_STATES).fetchall()
     start_room = next(s["room"] for s in starts if s["start"])
     goal_rooms = {r["room"] for r in db.execute(Q_PIC_GOAL).fetchall()}  # also when no state reaches it
+    carried = db.execute(Q_PIC_INVENTORY).single()["inventory"] or []  # absent in stores built before it
+    inventory = f"<p>Start inventory: {_esc(', '.join(carried))}</p>" if carried else ""
 
     counts = ""
     banner = ""
@@ -294,7 +298,7 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
         f"<style>{_CSS}</style></head><body>"
         f"<h1>{_esc(level['name'])}</h1>"
         f'<p><span class="verdict">{_esc(report.verdict)}</span> ({plural(n_states, 'state')}{counts})</p>'
-        f"{banner}"
+        f"{inventory}{banner}"
         "<h2>Room map</h2>"
         f'<div class="scroll">{_room_map(db, start_room, goal_rooms)}</div>'
         "<h2>State graph</h2>"

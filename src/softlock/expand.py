@@ -60,7 +60,10 @@ def _pack(inv: dict[str, int]) -> tuple[tuple[str, int], ...]:
 
 
 def expand(level: Level, max_states: int = DEFAULT_MAX_STATES) -> StateGraph:
-    start = State(level.start, (), frozenset(), frozenset())
+    carried: dict[str, int] = {}
+    for item in level.inventory:  # the start inventory: no room instance, no `take` move
+        carried[item] = carried.get(item, 0) + 1
+    start = State(level.start, _pack(carried), frozenset(), frozenset())
     states: list[State] = [start]
     index: dict[State, int] = {start: 0}
     moves: list[Move] = []

@@ -74,8 +74,10 @@ def _prepare_directory(path: Path) -> None:
 def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_states: int) -> None:
     run = db.execute
     run(
-        "CREATE (:Level {name: $name, complete: $complete, max_states: $max, softlock_version: $ver})",
-        {"name": level.name, "complete": graph.complete, "max": max_states, "ver": __version__},
+        "CREATE (:Level {name: $name, complete: $complete, max_states: $max, softlock_version: $ver, "
+        "inventory: $inventory})",
+        {"name": level.name, "complete": graph.complete, "max": max_states, "ver": __version__,
+         "inventory": sorted(level.inventory)},
     )
     run("UNWIND $names AS n CREATE (:Room {name: n})", {"names": list(level.rooms)})
     run("UNWIND $names AS n CREATE (:ItemKind {name: n})", {"names": sorted(level.item_kinds)})

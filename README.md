@@ -75,10 +75,10 @@ The store holds two graphs side by side: the level as written, and the state gra
 
 | Node / edge | Properties |
 |---|---|
-| `(:Level)` | `name`, `complete` (bool), `max_states`, `softlock_version` |
+| `(:Level)` | `name`, `complete` (bool), `max_states`, `softlock_version`, `inventory` (start inventory: item names, repeated by quantity, sorted; empty list if none) |
 | `(:Room)` | `name` |
-| `(:ItemKind)` | `name` |
-| `(:Item)-[:IS_A]->(:ItemKind)`, `(:Item)-[:LIES_IN]->(:Room)` | `id` (one per item instance), `name` |
+| `(:ItemKind)` | `name` (every item kind, including those only in the start inventory) |
+| `(:Item)-[:IS_A]->(:ItemKind)`, `(:Item)-[:LIES_IN]->(:Room)` | `id` (one per item instance in a room; start inventory items have none), `name` |
 | `(:Flag)` | `name` |
 | `(:Room)-[:HAS_EXIT]->(:Exit)-[:LEADS_TO]->(:Room)` | `Exit.id`, `Exit.requires` (source text), `Exit.door`, `Exit.passage` (`a<->b` for both directions of a `both: true` exit) |
 | `(:Action)-[:IN_ROOM]->(:Room)` | `Action.id`, `Action.requires` |
@@ -420,7 +420,7 @@ Confirm with: git show 296cc0b -- :/levels/kitchen.yaml
 
 `softlock suggest LEVEL` lists single edits after which SoftLock reports no softlocks in that level.
 Which edits to try comes from the fatal moves of the original report: add one more copy of a spent item
-to a room where it already lies, make a one-way exit two-way, or make a door not consume the item that
+to a room where it already lies (or to the start inventory, if it lies in no room), make a one-way exit two-way, or make a door not consume the item that
 a fatal move spent. Each candidate is applied to a copy of the level and checked again from scratch with
 the same analysis as `check`; only candidates whose verdict is `OK` are listed (at most 5). The list is
 ordered: item edits, then two-way edits, then door edits, each alphabetically. At most 200 re-checks are
@@ -478,6 +478,15 @@ passage (with `consumes`, both directions share one door); `actions` (`id`, `roo
 `consumes`, `sets`) are things done in a room, like pulling a lever; `goal` is a room,
 optionally with `requires`. Reaching the goal ends the level: no move is made from a goal
 state, so what happens after the goal is never reported as a softlock.
+
+`inventory` (optional) lists the items the player carries from the start; repeat a name for
+more than one. They lie in no room and are never taken, so the player cannot leave them behind,
+and `requires` and `consumes` may name an item that exists only there:
+
+```yaml
+inventory: [key, key]
+exits: [{from: hall, to: vault, requires: key >= 2, consumes: key}]
+```
 
 ## Measured result
 
