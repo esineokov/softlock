@@ -1,0 +1,4 @@
+# Expected results for the deliberately broken levels (checked by hand).
+one-key-two-doors: {verdict: SOFTLOCK, fatal_moves: ["open kitchen->cellar"]}
+the-manor: {verdict: SOFTLOCK, fatal_moves: ["open hall->cellar"]}
+the-well: {verdict: SOFTLOCK, fatal_moves: ["go yard->well_bottom"]}

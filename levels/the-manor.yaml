@@ -1,0 +1,34 @@
+# The Manor: three keys, three locked doors. The study holds the lever that
+# unlocks the garden gate; the gallery is the only way to the balcony and the
+# garden. The cellar door also takes a key, but there is nothing behind it;
+# the spare key in the library pays for that detour.
+start: hall
+goal: {room: garden}
+rooms:
+  hall: {items: [key]}
+  library: {items: [key]}
+  kitchen: {}
+  pantry: {items: [key]}
+  study: {}
+  cellar: {}
+  gallery: {}
+  attic: {}
+  balcony: {}
+  garden: {}
+exits:
+  - {from: hall, to: library, both: true}
+  - {from: hall, to: kitchen, both: true}
+  - {from: kitchen, to: pantry, both: true}
+  - {from: hall, to: study, requires: key, consumes: key}
+  - {from: study, to: hall}
+  - {from: hall, to: cellar, requires: key, consumes: key}
+  - {from: cellar, to: hall}
+  - {from: library, to: gallery, requires: key, consumes: key}
+  - {from: gallery, to: library}
+  - {from: gallery, to: attic, both: true}
+  # Laundry chute: one way down from the attic to the kitchen.
+  - {from: attic, to: kitchen}
+  - {from: gallery, to: balcony, both: true}
+  - {from: balcony, to: garden, requires: gate_unlocked}
+actions:
+  - {id: pull_lever, room: study, sets: gate_unlocked}

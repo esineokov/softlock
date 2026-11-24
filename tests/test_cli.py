@@ -1,0 +1,93 @@
+import pathlib
+import shutil
+
+from softlock.cli import collect_levels, main
+
+
+def test_check_fixed_levels_are_clean(capsys):
+    assert main(["check", "levels"]) == 0
+    assert capsys.readouterr().out.count(": OK") == 3
+
+
+def test_check_broken_levels_fail(capsys):
+    assert main(["check", "levels-broken"]) == 1
+    assert "Fatal move: open kitchen->cellar" in capsys.readouterr().out
+
+
+def test_expected_bad_levels_match():
+    assert main(["check", "levels-broken", "--expect", "levels-broken/expected.yaml"]) == 0
+
+
+def test_expectation_mismatch(tmp_path, capsys):
+    exp = tmp_path / "expected.yaml"
+    exp.write_text("one-key-two-doors: {verdict: OK, fatal_moves: []}\n")
+    d = tmp_path / "lv"; d.mkdir()
+    shutil.copy("levels-broken/one-key-two-doors.yaml", d)
+    assert main(["check", str(d), "--expect", str(exp)]) == 1
+    assert "MISMATCH one-key-two-doors" in capsys.readouterr().out
+
+
+def test_expectation_missing_entry_is_mismatch(tmp_path, capsys):
+    exp = tmp_path / "expected.yaml"
+    exp.write_text("the-well: {verdict: SOFTLOCK, fatal_moves: [go yard->well_bottom]}\n")
+    d = tmp_path / "lv"; d.mkdir()
+    shutil.copy("levels-broken/one-key-two-doors.yaml", d)
+    shutil.copy("levels-broken/the-well.yaml", d)
+    assert main(["check", str(d), "--expect", str(exp)]) == 1
+    out = capsys.readouterr().out
+    assert "MISMATCH one-key-two-doors" in out and "MISMATCH the-well" not in out
+
+
+def test_bad_yaml_is_exit_2_without_traceback(tmp_path, capsys):
+    p = tmp_path / "bad.yaml"
+    p.write_text("start: a\ngoal: {room: attic}\nrooms: {a: {}}\n")
+    assert main(["check", str(p)]) == 2
+    err = capsys.readouterr().err
+    assert "attic" in err and "Traceback" not in err
+    assert main(["check", str(tmp_path / "missing.yaml")]) == 2
+
+
+def test_incomplete_is_exit_2():
+    assert main(["check", "levels-broken/one-key-two-doors.yaml", "--max-states", "3"]) == 2
+
+
+def test_collect_levels_skips_expected_and_sorts():
+    names = [p.name for p in collect_levels("levels-broken")]
+    assert names == sorted(names) and "expected.yaml" not in names and len(names) == 3
+
+
+def test_build_and_verify_store_in_non_ascii_path(tmp_path, capsys):
+    root = tmp_path / "Мои проекты" / "levels"; root.mkdir(parents=True)
+    shutil.copy("levels/the-well.yaml", root)
+    stores = tmp_path / "Мои проекты" / "stores"
+    assert main(["build", str(root), "--stores", str(stores)]) == 0
+    assert (stores / "levels" / "the-well" / "graph.json").exists()
+    assert main(["check", str(root), "--stores", str(stores), "--verify-store"]) == 0
+    (root / "the-well.yaml").write_text(pathlib.Path("levels-broken/the-well.yaml").read_text())
+    assert main(["check", str(root), "--stores", str(stores), "--verify-store"]) == 2
+    assert "STALE the-well" in capsys.readouterr().out
+
+
+def test_verify_store_ignores_non_default_max_states(tmp_path, capsys):
+    root = tmp_path / "levels"; root.mkdir()
+    shutil.copy("levels/the-well.yaml", root)
+    stores = tmp_path / "stores"
+    assert main(["build", str(root), "--stores", str(stores)]) == 0
+    assert main(["check", str(root), "--stores", str(stores), "--verify-store", "--max-states", "500"]) == 0
+    assert "STALE" not in capsys.readouterr().out
+
+
+def test_missing_store_is_stale(tmp_path, capsys):
+    assert main(["check", "levels/the-well.yaml", "--stores", str(tmp_path), "--verify-store"]) == 2
+    assert "STALE the-well" in capsys.readouterr().out
+
+
+def test_build_refuses_foreign_directory(tmp_path, capsys):
+    target = tmp_path / "stores" / "levels" / "the-well"; target.mkdir(parents=True)
+    (target / "notes.txt").write_text("mine")
+    assert main(["build", "levels/the-well.yaml", "--stores", str(tmp_path / "stores")]) == 2
+    assert "error:" in capsys.readouterr().err and (target / "notes.txt").exists()
+
+
+def test_committed_stores_are_fresh():
+    assert main(["check", "levels", "--stores", "stores", "--verify-store"]) == 0
