@@ -1,11 +1,367 @@
 # SoftLock
 
-Checks game levels for softlocks using the Relate embedded graph database.
+SoftLock reads a game level written as YAML (rooms, items, locked doors, switches), builds every
+situation a player can reach, stores that state graph in a [Relate](https://github.com/relatedb/relate)
+embedded graph database, and uses Cypher queries to find the move after which the level can no
+longer be finished: a softlock.
 
-## Readable diff for committed stores
-
-`stores/**/graph.json` is a single line, so a plain `git diff` is unreadable. Enable a readable diff locally:
+```yaml
+# levels-broken/one-key-two-doors.yaml
+name: one-key-two-doors
+start: kitchen
+goal: {room: garden}
+rooms:
+  kitchen: {items: [key]}
+  cellar: {}
+  garden: {}
+exits:
+  - {from: kitchen, to: cellar, requires: key, consumes: key}
+  - {from: cellar, to: kitchen}
+  - {from: kitchen, to: garden, requires: key, consumes: key}
+```
 
 ```
-git config diff.json.textconv "python -m json.tool"
+$ softlock check levels-broken/one-key-two-doors.yaml
+one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
+
+Fatal move: open kitchen->cellar
+  how to get there: take key in kitchen
+  why: key is spent, but kitchen->garden still needs it
 ```
+
+The level can be won (take the key, open the garden door), so a "does a winning playthrough
+exist" test passes it. SoftLock also reports the other branch: spending the only key on the
+cellar leaves the player alive, free to walk around, and unable to ever reach the garden.
+With a second key in the kitchen (`levels/one-key-two-doors.yaml`) the same command prints:
+
+```
+$ softlock check levels/one-key-two-doors.yaml
+one-key-two-doors: OK  (10 states, no softlocks)
+
+Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
+```
+
+## Use case
+
+A softlock is a state the player can reach but cannot win from, and the game does not say so:
+the last key went into the wrong door, or the player dropped into a pit with no way back.
+Players often find these first; developers mostly look for them by hand, because a playtest
+only walks the paths someone thought of.
+
+SoftLock is for people whose levels depend on where the player is and what they carry:
+small teams and solo developers, authors of adventure games, puzzle games and metroidvania-like
+maps, and randomizer communities. It runs on every change, locally or in CI, and points at the
+exact move that makes the level unwinnable, with a reason.
+
+## How it uses Relate
+
+### Storage mode
+
+Each level gets its own Relate **directory store** with the **JSON snapshot codec**, at
+`stores/<folder>/<level name>/`. The stores are committed to the repository next to the YAML, so
+the graph behind every verdict can be opened and queried by anyone, without running SoftLock.
+
+- The Python package `relate-db` cannot choose the snapshot codec. The Relate CLI can
+  (`--snapshot-format json`, empty directory only), so it was used once to create an empty
+  JSON-codec store. That empty store ships inside the package (`src/softlock/_empty_json_store`),
+  and `softlock build` copies it and then writes the level into it through the Python API.
+- Stores are committed together with `wal/` and `.cypherlite.lock`, because Relate's read-only
+  open needs them. `.gitattributes` marks `stores/**` as `-text`, so line-ending conversion
+  cannot corrupt them.
+- `graph.json` is written as a single line; see [Limits](#limits) for a readable diff.
+
+### What the graph models
+
+The store holds two graphs side by side: the level as written, and the state graph built from it.
+
+| Node / edge | Properties |
+|---|---|
+| `(:Level)` | `name`, `complete` (bool), `max_states`, `softlock_version` |
+| `(:Room)` | `name` |
+| `(:ItemKind)` | `name` |
+| `(:Item)-[:IS_A]->(:ItemKind)`, `(:Item)-[:LIES_IN]->(:Room)` | `id` (one per item instance), `name` |
+| `(:Flag)` | `name` |
+| `(:Room)-[:HAS_EXIT]->(:Exit)-[:LEADS_TO]->(:Room)` | `Exit.id`, `Exit.requires` (source text), `Exit.door` |
+| `(:Action)-[:IN_ROOM]->(:Room)` | `Action.id`, `Action.requires` |
+| `(:Exit or :Action)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item |
+| `(:Exit or :Action)-[:CONSUMES]->(:ItemKind)`, `-[:SETS]->(:Flag)` | none |
+| `(:State)-[:IN]->(:Room)` | `id` (int), `key`, `room`, `inv` (item names, repeated by quantity), `flags` (sorted list), `start` (bool), `goal` (bool), `winnable` (`true` or absent) |
+| `(:State)-[:MOVE]->(:State)` | `kind` (`go`, `take`, `do`), `label`, `ref` (the exit, item or action used), `consumed` (list) |
+
+### Where the line is drawn: Python expands, Cypher concludes
+
+Python (`src/softlock/expand.py`) does one thing: a breadth-first expansion of the level into
+states (room, inventory, flags, items already taken) and the moves between them, up to a state
+cap. It writes them to the store and draws no conclusions.
+
+Every conclusion is a Cypher query. The queries below are copied from the code
+(`src/softlock/store.py` and `src/softlock/checks.py`); a test fails if this README and the
+code diverge.
+
+`MARK_WINNABLE` marks every state from which some goal state can be reached (run once, when the
+store is built):
+
+```cypher
+MATCH (g:State {goal: true})<-[:MOVE*0..]-(s:State)
+WITH DISTINCT s SET s.winnable = true
+```
+
+`Q_TRAPS`: trap states are the reachable states that are not winnable.
+
+```cypher
+MATCH (s:State) WHERE s.winnable IS NULL
+RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags ORDER BY id
+```
+
+`Q_FATAL_MOVES`: a fatal move leads from a winnable state to a trap state.
+
+```cypher
+MATCH (a:State)-[m:MOVE]->(b:State)
+WHERE a.winnable = true AND b.winnable IS NULL
+RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS ref,
+       m.consumed AS consumed ORDER BY src, label
+```
+
+`Q_REASON`: why a move is fatal. It joins the state graph with the level graph: which spent
+item is still needed by an exit or action that a winning path uses (doors already opened are
+skipped). If it returns nothing, the report says "no way back from <room>".
+
+```cypher
+MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+UNWIND m.consumed AS lost
+WITH DISTINCT a, m, lost
+MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
+WHERE (x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
+RETURN DISTINCT lost, x.id AS needed_by ORDER BY needed_by
+```
+
+The verdict is `OK` (no trap states), `SOFTLOCK` (the start is winnable, but trap states exist),
+`UNBEATABLE` (the start is not winnable) or `INCOMPLETE` (the state cap was reached; then no
+claim about softlocks is made). Other queries in `checks.py` give the shortest walkthrough, the
+path to each fatal move, and rooms or items that are never reached.
+
+### Repeat any conclusion by hand
+
+The committed stores can be queried without SoftLock. With the Relate CLI (a separate download
+from the [Relate releases](https://github.com/relatedb/relate/releases); tested with v1.2.0),
+opened read-only:
+
+```
+$ relate --database stores/levels-broken/one-key-two-doors --read-only --mode table -c "MATCH (a:State)-[m:MOVE]->(b:State) WHERE a.winnable = true AND b.winnable IS NULL RETURN a.id AS src, b.id AS dst, m.label AS label"
++-----+-----+------------------------+
+| src | dst | label                  |
++-----+-----+------------------------+
+| 1   | 2   | "open kitchen->cellar" |
++-----+-----+------------------------+
+```
+
+Parameters go in with `--param`. Here `<Q_REASON>` stands for the `Q_REASON` text above:
+
+```
+$ relate --database stores/levels-broken/one-key-two-doors --read-only --mode table --param src=1 --param dst=2 -c "<Q_REASON>"
++-------+-------------------+
+| lost  | needed_by         |
++-------+-------------------+
+| "key" | "kitchen->garden" |
++-------+-------------------+
+```
+
+Or from Python, with the package SoftLock already depends on:
+
+```python
+import relate
+from softlock.checks import Q_FATAL_MOVES, Q_REASON
+
+db = relate.connect("stores/levels-broken/one-key-two-doors", read_only=True)
+for m in db.execute(Q_FATAL_MOVES).fetchall():
+    print(m["label"], db.execute(Q_REASON, {"src": m["src"], "dst": m["dst"]}).fetchall())
+db.close()
+```
+
+```
+open kitchen->cellar [{'lost': 'key', 'needed_by': 'kitchen->garden'}]
+```
+
+## Setup and run
+
+Python 3.12. No server, no account, no keys; SoftLock makes no network calls (installing the
+dependencies from PyPI does). The commands below are for Windows (PowerShell); on Linux or
+macOS activate the venv with `source .venv/bin/activate`.
+
+```
+git clone <this repository> softlock
+cd softlock
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[dev]"
+
+softlock check levels-broken
+softlock check levels --verify-store
+softlock build levels
+pytest -q
+```
+
+To opt out of any Relate usage metrics, set `DO_NOT_TRACK=1` and `RELATE_TELEMETRY=0` (the CI
+workflow does).
+
+`softlock check levels-broken` prints (exit code 1, because these levels are broken on purpose):
+
+```
+one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
+
+Fatal move: open kitchen->cellar
+  how to get there: take key in kitchen
+  why: key is spent, but kitchen->garden still needs it
+
+the-manor: SOFTLOCK  (119 states, 35 trap states, 6 fatal moves)
+
+Fatal move: open hall->cellar  (fatal in 6 different situations; the shortest is shown)
+  how to get there: take key in hall
+  why: key is spent, but hall->study still needs it; key is spent, but library->gallery still needs it
+
+the-well: SOFTLOCK  (11 states, 2 trap states, 1 fatal move)
+
+Fatal move: go yard->well_bottom
+  how to get there: from the start
+  why: no way back from well_bottom
+```
+
+`softlock check levels --verify-store` checks the clean levels and also fails if a committed
+store differs from a fresh build (exit code 0 here):
+
+```
+one-key-two-doors: OK  (10 states, no softlocks)
+
+Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
+
+the-manor: OK  (353 states, no softlocks)
+
+Shortest walkthrough (9 moves): take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, take key in library, open library->gallery, go gallery->balcony, go balcony->garden
+
+the-well: OK  (25 states, no softlocks)
+
+Shortest walkthrough (5 moves): go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+```
+
+`softlock build levels` rewrites the stores:
+
+```
+built one-key-two-doors: 10 states -> stores\levels\one-key-two-doors
+built the-manor: 353 states -> stores\levels\the-manor
+built the-well: 25 states -> stores\levels\the-well
+```
+
+Exit codes: `0` clean, `1` a level has a softlock or cannot be won, `2` `INCOMPLETE` or a
+failure (bad YAML, stale store). With `--expect FILE`, findings that match the file do not fail
+the run; any mismatch exits with `1`.
+
+### Checking every change
+
+`.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,
+`softlock check levels --stores stores --verify-store` (the real levels must be clean and their
+stores fresh), and `softlock check levels-broken --expect levels-broken/expected.yaml` (the
+broken levels must produce exactly the expected findings). A level edit that introduces a
+softlock fails the run.
+
+So far these four commands have been run only locally, on Windows 11, where they pass. The
+workflow has not yet been run on GitHub Actions.
+
+## Where the data lives
+
+| Path | What |
+|---|---|
+| `levels/` | Levels that must be clean (`OK`). |
+| `levels-broken/` | Deliberately broken versions, plus `expected.yaml` with the verdict and fatal moves checked by hand. |
+| `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
+| `bench/results.md` | The measured result below. |
+
+The YAML files are the source of truth. A store is derived data: `softlock build <folder>`
+rebuilds it in one command, and `softlock check <folder> --verify-store` reports `STALE` and
+exits with `2` if the committed store no longer matches the YAML.
+
+Level format, in short: `rooms` hold `items`; `exits` go `from`/`to` a room and may have
+`requires` (an expression over items and flags: `and`, `or`, `not`, parentheses, `key >= 2`),
+`consumes` (items spent on use; such an exit is a door that stays open afterwards), `sets`
+(flags) and `both: true` for a two-way passage; `actions` (`id`, `room`, `requires`,
+`consumes`, `sets`) are things done in a room, like pulling a lever; `goal` is a room,
+optionally with `requires`.
+
+## Measured result
+
+From `bench/results.md`, reproduced with `softlock bench --count 200 --seed 1 --out bench/results.md`
+(200 generated levels, seeds 1..200, 0 incomplete, state cap 5000 per level, 3.7 s).
+
+| Check | Says "level is fine" | Of those, softlocked |
+|---|---|---|
+| A winning playthrough exists | 155 of 200 | 34 |
+| Goal room reachable on the room map (weak baseline, see below) | 200 of 200 | 79 (softlocked or unbeatable) |
+
+The main number: 155 levels have a winning playthrough, and 34 of them still contain a softlock
+that the winning-playthrough check does not report (`missed_by_winnable` = 34). SoftLock finds
+a trap state in each of those 34 levels and calls 121 levels fine.
+
+Read this with its limits:
+
+- The levels are **synthetic**: random room maps with consumable keys, not real game levels.
+- The map-reachability baseline (`missed_by_map` = 79) is trivial by construction of the
+  generator: the map is always a connected tree walkable both ways, so it passes every level.
+  It is not evidence of anything.
+- Cross-check: SoftLock's Cypher verdict and trap count equal an independent pure-Python search
+  (reverse BFS over the same expanded state graph) on 200 of 200 levels. This validates the
+  Cypher conclusions, **not** the state expansion, which both paths share and which is covered
+  by unit tests only.
+
+## Limits
+
+- Only level logic: rooms, items, flags, doors, actions. No physics, movement skill, combat,
+  timers, randomness or enemies. A softlock that depends on any of these is out of scope.
+- The number of states grows quickly with items and flags. The default cap is 20000 states
+  (`--max-states` changes it); past the cap the verdict is `INCOMPLETE`, exit code 2, and no
+  claim about softlocks is made.
+- The check is only as good as the YAML: if the description of the level differs from the
+  game, so does the verdict.
+- `stores/**/graph.json` is a single line, so a plain `git diff` is unreadable. Enable a
+  readable diff locally (`.gitattributes` already maps these files to the `json` diff driver):
+
+  ```
+  git config diff.json.textconv "python -m json.tool"
+  ```
+
+## Prior work
+
+Softlock detection is not a new idea; this project builds on it.
+
+- Ross Mawhorter and Adam Smith, "Softlock Detection for Super Metroid with Computation Tree
+  Logic", FDG 2021 (16th International Conference on the Foundations of Digital Games),
+  [doi:10.1145/3472538.3472542](https://doi.org/10.1145/3472538.3472542).
+- Seth Cooper and Mahsa Bazzaz, "Stuck in the Middle: Generating Levels without (or with)
+  Softlocks", FDG 2025 (20th International Conference on the Foundations of Digital Games),
+  [doi:10.1145/3723498.3723844](https://doi.org/10.1145/3723498.3723844);
+  [PDF in the PCG Workshop archive](https://pcgworkshop.com/archive/cooper2025softlocks.pdf).
+- Item randomizers, and multi-game frameworks such as
+  [Archipelago](https://github.com/ArchipelagoMW/Archipelago), describe game progression as
+  regions, locations and access rules, and generate seeds that their logic considers
+  completable.
+
+What is specific to SoftLock: a small, game-independent level format; a check meant to run on
+every change of a level, with a reason for each fatal move; the state graph kept in the
+repository as a Relate store next to the level; and conclusions as plain Cypher queries that a
+person or an agent can re-run on that store.
+
+## AI and third-party disclosure
+
+- The code and this README were written with Claude Code (Anthropic's coding agent) under the
+  direction of the author.
+- Libraries: [`relate-db`](https://pypi.org/project/relate-db/) 1.2.0 (Apache-2.0), the
+  embedded graph database; [`pyyaml`](https://pyyaml.org/) (MIT) to read levels;
+  [`pytest`](https://pytest.org/) (MIT) for tests. The Relate CLI (Apache-2.0) was used once to
+  create the empty JSON-codec store template; it is optional and only needed to query the
+  stores by hand.
+- All levels in `levels/` and `levels-broken/` were written for this project; the benchmark
+  levels are generated by `src/softlock/gen.py`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
