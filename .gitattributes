@@ -1,0 +1,2 @@
+# Relate stores must stay byte-exact: CRLF conversion breaks the lock files.
+stores/** -text
