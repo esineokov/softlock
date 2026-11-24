@@ -178,16 +178,18 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
-    started = time.perf_counter()
-    rows = run_bench(args.count, args.seed)
-    seconds = time.perf_counter() - started
-    text = render_results(rows, args.count, args.seed, args.out, seconds, date.today().isoformat())
     try:
+        started = time.perf_counter()
+        rows = run_bench(args.count, args.seed)
+        seconds = time.perf_counter() - started
+        text = render_results(rows, args.count, args.seed, args.out, seconds, date.today().isoformat())
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8", newline="\n")
     except OSError as e:
         return _error(f"{args.out}: cannot write: {e.strerror or e}")
+    except Exception as e:  # a failed run must end as `error: ...`, not a traceback
+        return _error(f"bench failed: {e}")
     s = summarize(rows)
     print(f"{s['levels']} levels in {seconds:.1f} s, {s['incomplete']} incomplete -> {args.out}")
     return 0
@@ -197,6 +199,13 @@ def _positive(value: str) -> int:
     n = int(value)
     if n < 1:
         raise argparse.ArgumentTypeError("must be a positive integer")
+    return n
+
+
+def _non_negative(value: str) -> int:
+    n = int(value)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be a non-negative integer")
     return n
 
 
@@ -221,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")
-    n.add_argument("--seed", type=int, default=1, help="first seed (default: 1)")
+    n.add_argument("--seed", type=_non_negative, default=1, help="first seed (default: 1)")
     n.add_argument("--out", default="bench/results.md", help="results file (default: bench/results.md)")
     n.set_defaults(func=cmd_bench)
 
