@@ -257,6 +257,37 @@ Exit codes: `0` clean, `1` a level has a softlock or cannot be won, `2` `INCOMPL
 failure (bad YAML, stale store). With `--expect FILE`, findings that match the file do not fail
 the run; any mismatch exits with `1`.
 
+### Walkthroughs and explanations
+
+`softlock solve LEVEL [-k N]` prints up to `N` (1 to 20, default 3) different walkthroughs, shortest
+first, found by a `SHORTEST k` path query (`Q_WALKTHROUGHS`). The longer ones are walks: they may
+step back and forth, so a longer walkthrough can contain a pointless detour. Exit code 0; 1 with
+`no walkthrough exists` if the goal cannot be reached; 2 for `INCOMPLETE`.
+
+```
+$ softlock solve levels/the-well.yaml
+the-well: 3 walkthroughs, shortest first
+1. go yard->well_bottom, take gem in well_bottom, take rope in well_bottom, go well_bottom->yard, go yard->gate
+2. go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+3. go yard->shed, go shed->yard, go yard->well_bottom, take gem in well_bottom, take rope in well_bottom, go well_bottom->yard, go yard->gate
+```
+
+`softlock explain LEVEL` prints the same report as `check` and then lists every trap state (room and
+inventory). Exit code 1 for a softlock, 0 (`nothing to explain`) for a clean level, 2 for `INCOMPLETE`.
+
+```
+$ softlock explain levels-broken/one-key-two-doors.yaml
+one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
+
+Fatal move: open kitchen->cellar
+  how to get there: take key in kitchen
+  why: key is spent, but kitchen->garden still needs it
+
+Trap states (2), from which the goal can no longer be reached:
+  state 2: room cellar, carrying nothing
+  state 4: room kitchen, carrying nothing
+```
+
 ### Checking every change
 
 `.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,

@@ -1,4 +1,4 @@
-"""Command line: `softlock build` and `softlock check`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain` and `bench`."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ import relate
 import yaml
 
 from softlock.bench import render_results, run_bench, summarize
-from softlock.checks import Q_STATE_COUNT, Report, analyze, run_checks
+from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, walkthroughs
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.model import Level, LevelError, load_level
-from softlock.report import exit_code, render
+from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
 
 EXPECT_FILE = "expected.yaml"
@@ -179,6 +179,51 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
+def _open_level(path: str) -> tuple[Level, relate.Connection]:
+    """Load one level file and build its store in memory."""
+    p = Path(path)
+    if not p.is_file():
+        raise LevelError(f"{p}: no such file")
+    level = load_level(p)
+    return level, _build(level, ":memory:")
+
+
+def cmd_solve(args: argparse.Namespace) -> int:
+    try:
+        _, db = _open_level(args.level)
+    except (LevelError, ValueError, OSError) as e:
+        return _error(e)
+    try:
+        report = run_checks(db)
+        if report.verdict == "INCOMPLETE":
+            print(render(report))
+            return 2
+        if report.verdict == "UNBEATABLE":
+            print(f"{report.level}: no walkthrough exists")
+            return 1
+        found = walkthroughs(db, args.k)
+    finally:
+        db.close()
+    print(f"{report.level}: {len(found)} walkthrough{'' if len(found) == 1 else 's'}, shortest first")
+    for i, w in enumerate(found, 1):
+        print(f"{i}. " + (", ".join(w) if w else "(no moves: the start is already the goal)"))
+    return 0
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    try:
+        _, db = _open_level(args.level)
+    except (LevelError, ValueError, OSError) as e:
+        return _error(e)
+    try:
+        report = run_checks(db)
+        traps = db.execute(Q_TRAPS).fetchall() if report.verdict == "SOFTLOCK" else []
+    finally:
+        db.close()
+    print(render_explain(report, traps))
+    return exit_code(report)
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -211,6 +256,13 @@ def _non_negative(value: str) -> int:
     return n
 
 
+def _k_value(value: str) -> int:
+    n = int(value)
+    if not 1 <= n <= 20:
+        raise argparse.ArgumentTypeError("must be an integer from 1 to 20")
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="softlock", description="Find softlocks in game levels.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -229,6 +281,15 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--verify-store", action="store_true",
                    help="fail if a level's store differs from a fresh build")
     c.set_defaults(func=cmd_check)
+
+    sv = sub.add_parser("solve", help="print up to k different walkthroughs of a level")
+    sv.add_argument("level", help="a level file")
+    sv.add_argument("-k", type=_k_value, default=3, help="how many walkthroughs, 1 to 20 (default: 3)")
+    sv.set_defaults(func=cmd_solve)
+
+    ex = sub.add_parser("explain", help="explain each fatal move of a level and list its trap states")
+    ex.add_argument("level", help="a level file")
+    ex.set_defaults(func=cmd_explain)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

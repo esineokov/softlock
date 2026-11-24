@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from softlock.checks import Report
+from softlock.checks import FatalMove, Report
 
 _EXIT = {"OK": 0, "SOFTLOCK": 1, "UNBEATABLE": 1, "INCOMPLETE": 2}
 
@@ -13,6 +13,35 @@ def exit_code(r: Report) -> int:
 
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def fatal_groups(r: Report) -> list[tuple[FatalMove, int]]:
+    """One entry per exit/item/action that is fatal: its shortest occurrence and the count."""
+    groups: dict[str, list[FatalMove]] = {}
+    for f in r.fatal_moves:
+        groups.setdefault(f.ref, []).append(f)
+    return [(min(m, key=lambda x: (len(x.path), x.src)), len(m)) for m in groups.values()]
+
+
+def _how_to_get_there(f: FatalMove) -> str:
+    return "  how to get there: " + (", ".join(f.path) if f.path else "from the start")
+
+
+def render_explain(r: Report, traps: list[dict]) -> str:
+    """The report plus every trap state (`traps` are the rows of Q_TRAPS)."""
+    if r.verdict == "OK":
+        return f"{r.level}: OK  (nothing to explain, no softlocks)"
+    text = render(r)
+    if r.verdict == "UNBEATABLE":
+        return text + "\n\nNo fatal moves to explain: no state is winnable."
+    if r.verdict == "INCOMPLETE":
+        return text
+    lines = ["", f"Trap states ({len(traps)}), from which the goal can no longer be reached:"]
+    lines += [
+        f"  state {t['id']}: room {t['room']}, carrying {', '.join(t['inv']) if t['inv'] else 'nothing'}"
+        for t in traps
+    ]
+    return text + "\n" + "\n".join(lines)
 
 
 def render(r: Report) -> str:
@@ -30,16 +59,11 @@ def render(r: Report) -> str:
             f"{r.level}: SOFTLOCK  ({_plural(r.states, 'state')}, "
             f"{_plural(len(r.traps), 'trap state')}, {_plural(len(r.fatal_moves), 'fatal move')})"
         )
-        groups: dict[str, list] = {}
-        for f in r.fatal_moves:
-            groups.setdefault(f.ref, []).append(f)
-        for members in groups.values():
-            f = min(members, key=lambda m: (len(m.path), m.src))
+        for f, n in fatal_groups(r):
             lines.append("")
-            note = (f"  (fatal in {len(members)} different situations; the shortest is shown)"
-                    if len(members) > 1 else "")
+            note = (f"  (fatal in {n} different situations; the shortest is shown)" if n > 1 else "")
             lines.append(f"Fatal move: {f.label}{note}")
-            lines.append("  how to get there: " + (", ".join(f.path) if f.path else "from the start"))
+            lines.append(_how_to_get_there(f))
             lines.append(f"  why: {f.reason}")
     elif r.verdict == "UNBEATABLE":
         lines.append(

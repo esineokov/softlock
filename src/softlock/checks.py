@@ -54,6 +54,13 @@ Q_PATH_TO_STATE = """\
 MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(t:State {id: $id}))
 RETURN [m IN relationships(p) | m.label] AS steps"""
 
+# SHORTEST k keeps k paths per (start, goal state) pair, and a level can have several goal
+# states, so the outer ORDER BY / LIMIT keeps the k shortest overall. {k} is the validated int:
+# a parameter is not allowed in this position.
+Q_WALKTHROUGHS = """MATCH p = SHORTEST {k} (s:State {{start: true}})-[:MOVE]->+(g:State {{goal: true}})
+WITH [m IN relationships(p) | m.label] AS steps
+RETURN DISTINCT steps ORDER BY size(steps), steps LIMIT $k"""
+
 
 @dataclass(frozen=True)
 class FatalMove:
@@ -95,6 +102,16 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
     if rows:
         return "; ".join(f"{r['lost']} is spent, but {r['needed_by']} still needs it" for r in rows)
     return f"no way back from {dst_room}"
+
+
+def walkthroughs(db: relate.Connection, k: int = 3) -> list[tuple[str, ...]]:
+    """Up to k different walkthroughs, shortest first (empty if the goal is unreachable; a start that is
+    already the goal gives one walkthrough of zero moves)."""
+    if type(k) is not int or not 1 <= k <= 20:
+        raise ValueError(f"k must be an integer from 1 to 20, got {k!r}")
+    if _rows(db, Q_START)[0]["goal"] is True:
+        return [()]  # the one walkthrough of zero moves; paths need at least one move
+    return [tuple(r["steps"]) for r in _rows(db, Q_WALKTHROUGHS.format(k=k), k=k)]
 
 
 def run_checks(db: relate.Connection) -> Report:
