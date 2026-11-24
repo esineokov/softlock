@@ -150,7 +150,7 @@ def test_cli_reports_first_bad_commit(tmp_path, capsys):
     bad = commit(repo, "lv.yaml", BAD, "move the key")
     assert main(["bisect", str(repo / "lv.yaml")]) == 1
     out = capsys.readouterr().out
-    assert out.startswith(f"first bad commit: {bad[:7]} move the key -> SOFTLOCK\n")
+    assert out.startswith(f"breaking commit: {bad[:7]} move the key -> SOFTLOCK\n")
     assert "one-key-two-doors: SOFTLOCK" in out
 
 

@@ -165,3 +165,26 @@ def test_failed_build_with_failing_close_keeps_original_error(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="boom"):
         build(tmp_path / "s")
     assert not (tmp_path / "s").exists()
+
+
+
+def test_needs_edges_mark_names_under_not():
+    from softlock.expand import expand
+    from softlock.model import parse_level
+    from softlock.store import build_store
+    lv = parse_level({"start": "a", "goal": {"room": "g", "requires": "not alarm"},
+                      "rooms": {"a": {"items": ["key"]}, "g": {}},
+                      "exits": [{"from": "a", "to": "g", "requires": "key and not alarm",
+                                 "consumes": "key"}],
+                      "actions": [{"id": "ring", "room": "a", "requires": "not key", "sets": "alarm"}]},
+                     "t")
+    db = build_store(lv, expand(lv))
+    try:
+        rows = db.execute(
+            "MATCH (x)-[d:NEEDS]->(n) "
+            "RETURN coalesce(x.id, 'goal') AS x, n.name AS n, d.negated AS neg ORDER BY x, n").fetchall()
+    finally:
+        db.close()
+    assert [(r["x"], r["n"], r["neg"]) for r in rows] == [
+        ("a->g", "alarm", True), ("a->g", "key", False),
+        ("goal", "alarm", True), ("ring", "key", True)]

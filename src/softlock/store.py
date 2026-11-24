@@ -81,19 +81,20 @@ def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_sta
 
     exits = [
         {"id": e.id, "src": e.src, "dst": e.dst, "requires": e.requires.source,
-         "door": e.door, "needs": needs(e.requires, e.consumes),
+         "door": e.door, "passage": e.passage, "needs": needs(e.requires, e.consumes),
+         "negated": sorted(e.requires.negated_names()),
          "consumes": sorted(set(e.consumes)), "sets": sorted(set(e.sets))}
         for e in level.exits
     ]
     run(
         "UNWIND $r AS e MATCH (a:Room {name: e.src}), (b:Room {name: e.dst}) "
-        "CREATE (x:Exit {id: e.id, requires: e.requires, door: e.door}), "
+        "CREATE (x:Exit {id: e.id, requires: e.requires, door: e.door, passage: e.passage}), "
         "(a)-[:HAS_EXIT]->(x), (x)-[:LEADS_TO]->(b)",
         {"r": exits},
     )
     actions = [
         {"id": a.id, "room": a.room, "requires": a.requires.source,
-         "needs": needs(a.requires, a.consumes),
+         "needs": needs(a.requires, a.consumes), "negated": sorted(a.requires.negated_names()),
          "consumes": sorted(set(a.consumes)), "sets": sorted(set(a.sets))}
         for a in level.actions
     ]
@@ -107,13 +108,15 @@ def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_sta
         "MATCH (room:Room {name: $room}) "
         "CREATE (g:Goal {room: $room, requires: $requires}), (g)-[:IN_ROOM]->(room) "
         "WITH g UNWIND $needs AS n MATCH (t {name: n}) WHERE t:ItemKind OR t:Flag "
-        "CREATE (g)-[:NEEDS]->(t)",
+        "CREATE (g)-[:NEEDS {negated: n IN $negated}]->(t)",
         {"room": level.goal.room, "requires": level.goal.requires.source,
-         "needs": sorted(level.goal.requires.names())},
+         "needs": sorted(level.goal.requires.names()),
+         "negated": sorted(level.goal.requires.negated_names())},
     )
     for label, rows in (("Exit", exits), ("Action", actions)):
         for rel, field, target in (
-            ("NEEDS", "needs", "ItemKind"), ("NEEDS", "needs", "Flag"),
+            ("NEEDS {negated: n IN e.negated}", "needs", "ItemKind"),
+            ("NEEDS {negated: n IN e.negated}", "needs", "Flag"),
             ("CONSUMES", "consumes", "ItemKind"), ("SETS", "sets", "Flag"),
         ):
             run(

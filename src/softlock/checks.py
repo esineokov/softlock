@@ -30,13 +30,14 @@ RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS 
 # What else needed the spent item and is used on a winning path: joins the state graph
 # with the level graph. A needer is an exit or action that a winning path uses, or the goal.
 # Skipped: the move itself, a door already open in the source state, the other side of the
-# door being opened, and an action whose flags are all already set (that use was made).
+# door being opened, and an action whose flags are all already set (that use was made). The
+# goal is named only when no copy of the item is left after the move.
 Q_REASON = """\
-MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
-WITH DISTINCT a, m, lost
+WITH DISTINCT a, m, b, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+WHERE (x:Goal AND NOT lost IN b.inv) OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
@@ -45,23 +46,26 @@ WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
 RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
 ORDER BY needed_by"""
 
-# What the move changed that something else depends on: a flag the move sets (exit or action
-# SETS) that was not set before, or the item kind of a `take`; and a needer of that name that a
-# winning path uses (an exit or action on a winnable -> winnable move), or the goal.
-# It establishes only that the changed name appears in the needer's `requires`; it does not
-# evaluate the expression, so it does not prove that this change is what closes the needer.
+# What the move changed that something else needs absent: a flag the move sets (exit or action
+# SETS) that was not set before, or the item kind of a `take`; and a needer that uses that name
+# under `not` (NEEDS {negated: true}) and that a winning path uses (an exit or action on a
+# winnable -> winnable move), or the goal. Setting a flag or picking up an item can only close
+# a needer through a `not`, so a needer that only requires the name plainly is never named.
+# It does not evaluate the whole expression: the needer may still be open for another reason.
+# Both directions of one `both: true` exit are one needer, named by the smaller exit id.
 Q_REASON_CHANGED = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 MATCH (via)-[r:SETS|IS_A]->(n)
 WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
   AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
 WITH DISTINCT a, m, n
-MATCH (x)-[:NEEDS]->(n)
-WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+MATCH (x)-[d:NEEDS]->(n)
+WHERE d.negated = true AND (x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
-RETURN DISTINCT CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name,
-       CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
+WITH n, CASE WHEN x:Goal THEN 'the goal' ELSE coalesce(x.passage, x.id) END AS needer,
+     min(CASE WHEN x:Goal THEN 'the goal' ELSE x.id END) AS needed_by
+RETURN CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name, needed_by
 ORDER BY what, name, needed_by"""
 
 Q_DEAD_ROOMS = "MATCH (r:Room) WHERE NOT EXISTS { MATCH (:State)-[:IN]->(r) } RETURN r.name AS name ORDER BY name"
@@ -134,8 +138,10 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str, kind: str)
     parts = [f"{r['lost']} is spent, but {r['needed_by']} still needs it"
              for r in _rows(db, Q_REASON, src=src, dst=dst)]
     for r in _rows(db, Q_REASON_CHANGED, src=src, dst=dst):
-        state = "set" if r["what"] == "flag" else "carried"
-        parts.append(f"{r['what']} '{r['name']}' is now {state}, and {r['needed_by']} depends on it")
+        if r["what"] == "flag":
+            parts.append(f"flag '{r['name']}' is now set, but {r['needed_by']} needs it unset")
+        else:
+            parts.append(f"item '{r['name']}' is now carried, but {r['needed_by']} needs it absent")
     if parts:
         return "; ".join(parts)
     if kind == "go":

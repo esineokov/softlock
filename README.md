@@ -80,10 +80,10 @@ The store holds two graphs side by side: the level as written, and the state gra
 | `(:ItemKind)` | `name` |
 | `(:Item)-[:IS_A]->(:ItemKind)`, `(:Item)-[:LIES_IN]->(:Room)` | `id` (one per item instance), `name` |
 | `(:Flag)` | `name` |
-| `(:Room)-[:HAS_EXIT]->(:Exit)-[:LEADS_TO]->(:Room)` | `Exit.id`, `Exit.requires` (source text), `Exit.door` |
+| `(:Room)-[:HAS_EXIT]->(:Exit)-[:LEADS_TO]->(:Room)` | `Exit.id`, `Exit.requires` (source text), `Exit.door`, `Exit.passage` (`a<->b` for both directions of a `both: true` exit) |
 | `(:Action)-[:IN_ROOM]->(:Room)` | `Action.id`, `Action.requires` |
 | `(:Goal)-[:IN_ROOM]->(:Room)` | `Goal.room`, `Goal.requires` (source text); one per level |
-| `(:Exit or :Action or :Goal)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item |
+| `(:Exit or :Action or :Goal)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item; `negated` (`true` if the name appears under an odd number of `not` in `requires`) |
 | `(:Exit or :Action)-[:CONSUMES]->(:ItemKind)`, `-[:SETS]->(:Flag)` | none |
 | `(:State)-[:IN]->(:Room)` | `id` (int), `key`, `room`, `inv` (item names, repeated by quantity), `flags` (sorted list), `start` (bool), `goal` (bool), `winnable` (`true` or absent) |
 | `(:State)-[:MOVE]->(:State)` | `kind` (`go`, `take`, `do`), `label`, `ref` (the exit, item or action used), `consumed` (list) |
@@ -123,16 +123,16 @@ RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS 
 ```
 
 `Q_REASON`: why a move is fatal. It joins the state graph with the level graph: which spent
-item is still needed by the goal, or by an exit or action that a winning path uses. Skipped are
-doors already opened, the other side of the door being opened, and actions whose flags are
-already set (that use was already made).
+item is still needed by the goal (only when no copy of it is left after the move), or by an exit
+or action that a winning path uses. Skipped are doors already opened, the other side of the door
+being opened, and actions whose flags are already set (that use was already made).
 
 ```cypher
-MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
-WITH DISTINCT a, m, lost
+WITH DISTINCT a, m, b, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+WHERE (x:Goal AND NOT lost IN b.inv) OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
@@ -144,8 +144,10 @@ ORDER BY needed_by
 
 `Q_REASON_CHANGED`: the same question for what a move adds instead of what it spends: a flag the
 move sets that was not set before, or the item a `take` picks up, and the exits, actions or goal
-that depend on that name. It only shows that the name appears in their `requires`; it does not
-evaluate the expression.
+that use that name under `not` (`NEEDS {negated: true}`). Setting a flag or picking up an item
+can only close such a use, so a plain `requires: alarm` is never blamed. Both directions of one
+`both: true` exit count as one, named by the smaller exit id. The query does not evaluate the
+whole expression: the needer may still be open for another reason.
 
 ```cypher
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
@@ -153,12 +155,13 @@ MATCH (via)-[r:SETS|IS_A]->(n)
 WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
   AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
 WITH DISTINCT a, m, n
-MATCH (x)-[:NEEDS]->(n)
-WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+MATCH (x)-[d:NEEDS]->(n)
+WHERE d.negated = true AND (x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
-RETURN DISTINCT CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name,
-       CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
+WITH n, CASE WHEN x:Goal THEN 'the goal' ELSE coalesce(x.passage, x.id) END AS needer,
+     min(CASE WHEN x:Goal THEN 'the goal' ELSE x.id END) AS needed_by
+RETURN CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name, needed_by
 ORDER BY what, name, needed_by
 ```
 
@@ -367,7 +370,7 @@ git: the most recent step from an `OK` version to one that is not `OK`. It reads
 file from the newest back (`git log --follow --first-parent`, so a rename is followed), takes each
 version with `git show <commit>:<path>`, runs the same analysis on it as `check`, and stops at the
 nearest `OK` version; the commit right after it is the one named. A version that does not parse
-counts as `INVALID`, which is also not `OK`. It prints `first bad commit: <sha7> <subject> -> <verdict>`,
+counts as `INVALID`, which is also not `OK`. It prints `breaking commit: <sha7> <subject> -> <verdict>`,
 the report of that version and a line `Confirm with: git show <sha7> -- :/<path>` (`:/` makes the
 path relative to the repository root), and exits with 1. If the newest committed version is `OK` it
 prints `the current version is OK; nothing to find`; if no version is `OK` it prints
@@ -390,7 +393,7 @@ level file: `first version` (`OK`), `move the key` (`SOFTLOCK`) and `add a comme
 
 ```
 $ softlock bisect levels/kitchen.yaml
-first bad commit: 3c7ae33 move the key -> SOFTLOCK
+breaking commit: 296cc0b move the key -> SOFTLOCK
 
 one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
 
@@ -398,7 +401,7 @@ Fatal move: open kitchen->cellar
   how to get there: take key in kitchen
   why: key is spent, but kitchen->garden still needs it
 
-Confirm with: git show 3c7ae33 -- :/levels/kitchen.yaml
+Confirm with: git show 296cc0b -- :/levels/kitchen.yaml
 ```
 
 ### Single-edit suggestions

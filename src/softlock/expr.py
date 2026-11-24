@@ -33,12 +33,17 @@ class Expr:
     source: str
     _fn: _Eval = field(compare=False, repr=False)
     _names: frozenset[str] = field(compare=False, repr=False)
+    _negated: frozenset[str] = field(default=frozenset(), compare=False, repr=False)
 
     def evaluate(self, inv: Mapping[str, int], flags: Collection[str]) -> bool:
         return self._fn(inv, flags)
 
     def names(self) -> frozenset[str]:
         return self._names
+
+    def negated_names(self) -> frozenset[str]:
+        """Names that appear under an odd number of `not` somewhere in the expression."""
+        return self._negated
 
 
 def _tokenize(text: str) -> list[tuple[str, str]]:
@@ -69,6 +74,8 @@ class _Parser:
         self.tokens = _tokenize(text)
         self.i = 0
         self.names: set[str] = set()
+        self.negated: set[str] = set()
+        self.under_not = False  # inside an odd number of `not`
 
     def fail(self, why: str) -> ExprError:
         return ExprError(f"invalid expression {self.text!r}: {why}")
@@ -113,7 +120,9 @@ class _Parser:
 
     def unary(self) -> _Eval:
         if self.accept("kw", "not"):
+            self.under_not = not self.under_not
             inner = self.unary()
+            self.under_not = not self.under_not
             return lambda inv, flags: not inner(inv, flags)
         return self.atom()
 
@@ -128,6 +137,8 @@ class _Parser:
             return inner
         if kind == "name":
             self.names.add(value)
+            if self.under_not:
+                self.negated.add(value)
             if self.accept("op", ">="):
                 kind2, num = self.take()
                 if kind2 != "int":
@@ -144,4 +155,4 @@ def parse(text: str | None) -> Expr:
         return Expr("true", lambda inv, flags: True, frozenset())
     parser = _Parser(text)
     fn = parser.parse()
-    return Expr(text, fn, frozenset(parser.names))
+    return Expr(text, fn, frozenset(parser.names), frozenset(parser.negated))

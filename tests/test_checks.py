@@ -183,21 +183,21 @@ def test_reason_flag_set_by_action_closes_an_exit():
               "exits": [{"from": "hall", "to": "exit", "requires": "not alarm"}],
               "actions": [{"id": "trip_alarm", "room": "hall", "sets": "alarm"}]})
     assert _reasons(analyze(lv), "do trip_alarm") == [
-        "flag 'alarm' is now set, and hall->exit depends on it"]
+        "flag 'alarm' is now set, but hall->exit needs it unset"]
 
 
 def test_reason_flag_set_by_two_way_exit():
     lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {}, "b": {}, "g": {}},
               "exits": [{"from": "a", "to": "b", "both": True, "sets": "seen"},
                         {"from": "a", "to": "g", "requires": "not seen"}]})
-    assert _reasons(analyze(lv), "go a->b") == ["flag 'seen' is now set, and a->g depends on it"]
+    assert _reasons(analyze(lv), "go a->b") == ["flag 'seen' is now set, but a->g needs it unset"]
 
 
 def test_reason_item_pickup_closes_an_exit():
     lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {"items": ["cursed"]}, "g": {}},
               "exits": [{"from": "a", "to": "g", "requires": "not cursed"}]})
     assert _reasons(analyze(lv), "take cursed in a") == [
-        "item 'cursed' is now carried, and a->g depends on it"]
+        "item 'cursed' is now carried, but a->g needs it absent"]
 
 
 def test_reason_goal_needs_the_spent_item():
@@ -213,7 +213,7 @@ def test_reason_names_the_goal_for_a_flag():
               "rooms": {"a": {}, "g": {}},
               "exits": [{"from": "a", "to": "g"}],
               "actions": [{"id": "pull", "room": "a", "sets": "used"}]})
-    assert _reasons(analyze(lv), "do pull") == ["flag 'used' is now set, and the goal depends on it"]
+    assert _reasons(analyze(lv), "do pull") == ["flag 'used' is now set, but the goal needs it unset"]
 
 
 def test_reason_fallback_text_depends_on_the_kind_of_move():
@@ -255,7 +255,9 @@ def test_reason_does_not_blame_the_other_side_of_the_same_door():
     finally:
         db.close()
     assert rows == [{"lost": "key", "needed_by": "hall->tower"}]
-    assert "cellar->hall" not in f.reason
+    # hall->attic and attic->hall are one two-way passage: named once, by its first exit id
+    assert f.reason == ("key is spent, but hall->tower still needs it; "
+                        "flag 'visited' is now set, but attic->hall needs it unset")
 
 
 def test_reason_skips_an_action_whose_flags_are_already_set():
@@ -271,3 +273,31 @@ def test_reason_skips_an_action_whose_flags_are_already_set():
     unwound = [f for f in pit if "do wind_clock" not in f.path]
     assert unwound and {f.reason for f in unwound} == {
         "key is spent, but hall->tower still needs it; key is spent, but wind_clock still needs it"}
+
+
+def test_setting_a_positively_required_flag_is_not_a_reason():
+    lv = _lv({"start": "hall", "goal": {"room": "g"}, "rooms": {"hall": {}, "pit": {}, "g": {}},
+              "exits": [{"from": "hall", "to": "pit", "sets": "alarm"},
+                        {"from": "hall", "to": "g", "requires": "alarm"}],
+              "actions": [{"id": "ring", "room": "hall", "sets": "alarm"}]})
+    pit = [f for f in analyze(lv).fatal_moves if f.label == "go hall->pit" and f.path == ()]
+    assert [f.reason for f in pit] == ["no way back from pit"]
+
+
+def _two_keys_and_a_pit():
+    return _lv({"start": "a", "goal": {"room": "g", "requires": "key"},
+                "rooms": {"a": {"items": ["key", "key"]}, "pit": {}, "g": {}},
+                "exits": [{"from": "a", "to": "pit", "consumes": "key"},
+                          {"from": "a", "to": "g", "both": True}]})
+
+
+def test_goal_is_not_blamed_while_a_copy_of_the_item_is_still_carried():
+    pit = [f for f in analyze(_two_keys_and_a_pit()).fatal_moves if f.label == "open a->pit"]
+    two = [f for f in pit if f.path == ("take key in a", "take key in a")]
+    assert [f.reason for f in two] == ["no way back from pit"]
+
+
+def test_goal_is_blamed_when_the_last_copy_is_spent():
+    pit = [f for f in analyze(_two_keys_and_a_pit()).fatal_moves if f.label == "open a->pit"]
+    one = [f for f in pit if f.path == ("take key in a",)]
+    assert [f.reason for f in one] == ["key is spent, but the goal still needs it"]

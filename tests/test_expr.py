@@ -32,3 +32,17 @@ def test_bad_expression_names_the_text(bad):
     with pytest.raises(ExprError) as e:
         parse(bad)
     assert bad in str(e.value)
+
+
+
+@pytest.mark.parametrize("text, negated", [
+    ("not a", {"a"}),
+    ("not not a", set()),
+    ("a and not b", {"b"}),
+    ("not (a or b)", {"a", "b"}),
+    ("a or not a", {"a"}),
+    ("a and b >= 2", set()),
+    (None, set()),
+])
+def test_negated_names(text, negated):
+    assert parse(text).negated_names() == frozenset(negated)

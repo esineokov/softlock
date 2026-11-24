@@ -269,7 +269,7 @@ def cmd_bisect(args: argparse.Namespace) -> int:
             print("no good-to-bad transition found "
                   f"(the first version is already {result.first_verdict})")
         return 0
-    print(f"first bad commit: {found.sha[:7]} {found.subject} -> {found.verdict}")
+    print(f"breaking commit: {found.sha[:7]} {found.subject} -> {found.verdict}")
     print()
     print(render(found.report) if found.report else found.detail)
     # ":/" makes the path relative to the repository root, whatever the current folder is

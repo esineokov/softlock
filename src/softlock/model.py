@@ -35,6 +35,7 @@ class Exit:
     consumes: tuple[str, ...]
     door: str | None
     sets: tuple[str, ...]
+    passage: str | None = None  # "a<->b" for both directions of a `both: true` exit
 
 
 @dataclass(frozen=True)
@@ -156,6 +157,7 @@ def parse_level(data: dict, name: str) -> Level:
             consumes=consumes,
             door=(spec.get("door") or door or eid) if consumes else None,
             sets=_names(spec.get("sets"), f"{where} sets"),
+            passage=door,
         ))
 
     raw_exits = data.get("exits") or []
