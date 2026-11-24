@@ -1,0 +1,193 @@
+"""Write the level graph and the state graph into a Relate store."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+from itertools import islice
+from pathlib import Path
+
+import relate
+
+from softlock import __version__
+from softlock.expand import DEFAULT_MAX_STATES, StateGraph
+from softlock.model import Level
+
+BATCH = 2000
+_TEMPLATE = Path(__file__).parent / "_empty_json_store"
+
+MARK_WINNABLE = """\
+MATCH (g:State {goal: true})<-[:MOVE*0..]-(s:State)
+WITH DISTINCT s SET s.winnable = true"""
+
+_INDEXES = (
+    "CREATE INDEX state_id IF NOT EXISTS FOR (s:State) ON (s.id)",
+    "CREATE INDEX room_name IF NOT EXISTS FOR (r:Room) ON (r.name)",
+)
+
+_DUMP_NODES = "MATCH (n) RETURN labels(n) AS l, properties(n) AS p"
+_DUMP_EDGES = (
+    "MATCH (a)-[r]->(b) RETURN labels(a) AS al, properties(a) AS ap, "
+    "type(r) AS t, properties(r) AS rp, labels(b) AS bl, properties(b) AS bp"
+)
+
+
+def _batches(rows: list[dict]):
+    it = iter(rows)
+    while chunk := list(islice(it, BATCH)):
+        yield chunk
+
+
+def _prepare_directory(path: Path) -> None:
+    if path.exists():
+        if not path.is_dir():
+            raise ValueError(f"{path}: not a directory, refusing to replace it")
+        if any(path.iterdir()) and not (path / "manifest.json").is_file():
+            raise ValueError(
+                f"{path}: directory is not empty and is not a Relate store; "
+                "refusing to delete it"
+            )
+        shutil.rmtree(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(_TEMPLATE, path)
+
+
+def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_states: int) -> None:
+    run = db.execute
+    run(
+        "CREATE (:Level {name: $name, complete: $complete, max_states: $max, softlock_version: $ver})",
+        {"name": level.name, "complete": graph.complete, "max": max_states, "ver": __version__},
+    )
+    run("UNWIND $names AS n CREATE (:Room {name: n})", {"names": list(level.rooms)})
+    run("UNWIND $names AS n CREATE (:ItemKind {name: n})", {"names": sorted(level.item_kinds)})
+    run("UNWIND $names AS n CREATE (:Flag {name: n})", {"names": sorted(level.flags)})
+
+    items, seen = [], {}
+    for room, kinds in level.rooms.items():
+        for kind in kinds:
+            k = seen.get((room, kind), 0)
+            seen[(room, kind)] = k + 1
+            items.append({"id": f"{room}/{kind}#{k}", "name": kind, "room": room})
+    run(
+        "UNWIND $r AS e MATCH (k:ItemKind {name: e.name}), (room:Room {name: e.room}) "
+        "CREATE (i:Item {id: e.id, name: e.name}), (i)-[:IS_A]->(k), (i)-[:LIES_IN]->(room)",
+        {"r": items},
+    )
+
+    def needs(requires, consumes) -> list[str]:
+        return sorted(set(requires.names()) | set(consumes))
+
+    exits = [
+        {"id": e.id, "src": e.src, "dst": e.dst, "requires": e.requires.source,
+         "door": e.door, "needs": needs(e.requires, e.consumes),
+         "consumes": sorted(set(e.consumes)), "sets": sorted(set(e.sets))}
+        for e in level.exits
+    ]
+    run(
+        "UNWIND $r AS e MATCH (a:Room {name: e.src}), (b:Room {name: e.dst}) "
+        "CREATE (x:Exit {id: e.id, requires: e.requires, door: e.door}), "
+        "(a)-[:HAS_EXIT]->(x), (x)-[:LEADS_TO]->(b)",
+        {"r": exits},
+    )
+    actions = [
+        {"id": a.id, "room": a.room, "requires": a.requires.source,
+         "needs": needs(a.requires, a.consumes),
+         "consumes": sorted(set(a.consumes)), "sets": sorted(set(a.sets))}
+        for a in level.actions
+    ]
+    run(
+        "UNWIND $r AS e MATCH (room:Room {name: e.room}) "
+        "CREATE (x:Action {id: e.id, requires: e.requires}), (x)-[:IN_ROOM]->(room)",
+        {"r": actions},
+    )
+    for label, rows in (("Exit", exits), ("Action", actions)):
+        for rel, field, target in (
+            ("NEEDS", "needs", "ItemKind"), ("NEEDS", "needs", "Flag"),
+            ("CONSUMES", "consumes", "ItemKind"), ("SETS", "sets", "Flag"),
+        ):
+            run(
+                f"UNWIND $r AS e MATCH (x:{label} {{id: e.id}}) "
+                f"UNWIND e.{field} AS n MATCH (t:{target} {{name: n}}) "
+                f"CREATE (x)-[:{rel}]->(t)",
+                {"r": rows},
+            )
+
+
+def _write_states(db: relate.Connection, graph: StateGraph) -> None:
+    rows = []
+    for i, s in enumerate(graph.states):
+        inv = [name for name, qty in s.inv for _ in range(qty)]
+        rows.append({
+            "id": i, "key": s.key, "room": s.room, "inv": inv,
+            "flags": sorted(s.flags), "start": i == graph.start,
+            "goal": i in graph.goals,
+        })
+    for chunk in _batches(rows):
+        db.execute(
+            "UNWIND $r AS e MATCH (room:Room {name: e.room}) "
+            "CREATE (s:State {id: e.id, key: e.key, room: e.room, inv: e.inv, "
+            "flags: e.flags, start: e.start, goal: e.goal}), (s)-[:IN]->(room)",
+            {"r": chunk},
+        )
+    moves = [
+        {"a": m.src, "b": m.dst, "kind": m.kind, "label": m.label,
+         "ref": m.ref, "consumed": list(m.consumed)}
+        for m in graph.moves
+    ]
+    for chunk in _batches(moves):
+        db.execute(
+            "UNWIND $r AS e MATCH (a:State {id: e.a}), (b:State {id: e.b}) "
+            "CREATE (a)-[:MOVE {kind: e.kind, label: e.label, ref: e.ref, "
+            "consumed: e.consumed}]->(b)",
+            {"r": chunk},
+        )
+
+
+def build_store(
+    level: Level,
+    graph: StateGraph,
+    path: str | os.PathLike = ":memory:",
+    max_states: int | None = None,
+) -> relate.Connection:
+    """Create a fresh store, write both graphs, mark winnable states, return it.
+
+    An existing directory at ``path`` is replaced, but only if it is empty or
+    already a Relate store (it has ``manifest.json``).
+    """
+    if max_states is None:
+        max_states = DEFAULT_MAX_STATES if graph.complete else len(graph.states)
+    if str(path) == ":memory:":
+        db = relate.connect(":memory:")
+    else:
+        p = Path(path)
+        _prepare_directory(p)
+        db = relate.connect(str(p))
+    try:
+        for q in _INDEXES:
+            db.execute(q)
+        _write_level(db, level, graph, max_states)
+        _write_states(db, graph)
+        if graph.complete:
+            db.execute(MARK_WINNABLE)
+        db.flush()
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
+def open_store(path: str | os.PathLike) -> relate.Connection:
+    return relate.connect(str(path), read_only=True)
+
+
+def fingerprint(db: relate.Connection) -> str:
+    """sha256 of a canonical dump: all nodes and edges with properties, no internal ids."""
+    def dump(row: dict) -> str:
+        return json.dumps(row, sort_keys=True, ensure_ascii=False, default=str)
+
+    nodes = sorted(dump(r) for r in db.execute(_DUMP_NODES).fetchall())
+    edges = sorted(dump(r) for r in db.execute(_DUMP_EDGES).fetchall())
+    blob = json.dumps([nodes, edges], ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
