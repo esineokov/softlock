@@ -97,3 +97,61 @@ def test_picture_exit_zero_for_softlock_and_errors(tmp_path, capsys):
     bad_out = tmp_path / "no-such-dir" / "x.html"
     assert main(["picture", "levels-broken/the-well.yaml", "-o", str(bad_out)]) == 2
     assert "error: " in capsys.readouterr().err
+
+
+def _header(tmp_path, pits):
+    exits = "".join(f"  - {{from: a, to: pit{i}}}\n" for i in range(pits))
+    rooms = "".join(f"  pit{i}: {{}}\n" for i in range(pits))
+    p = tmp_path / "h.yaml"
+    p.write_text(f"name: h\nstart: a\ngoal: {{room: b}}\nrooms:\n  a: {{}}\n  b: {{}}\n{rooms}"
+                 f"exits:\n  - {{from: a, to: b}}\n{exits}")
+    db = _db(p)
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    return re.search(r'<span class="verdict">[^<]*</span> \(([^)]*)\)', t).group(1)
+
+
+def test_header_wording_singular_zero_plural(tmp_path):
+    assert _header(tmp_path, 0) == "2 states, 0 trap states, 0 fatal moves"
+    assert _header(tmp_path, 1) == "3 states, 1 trap state, 1 fatal move"
+    assert _header(tmp_path, 2) == "4 states, 2 trap states, 2 fatal moves"
+    p = tmp_path / "x.yaml"
+    p.write_text("name: x\nstart: a\ngoal: {room: a}\nrooms:\n  a: {}\nexits: []\n")
+    db = _db(p)
+    try:
+        assert "(1 state, 0 trap states, 0 fatal moves)" in render_html(db)
+    finally:
+        db.close()
+
+
+def test_render_is_deterministic():
+    texts = []
+    for _ in range(2):
+        db = _db("levels-broken/the-manor.yaml")
+        try:
+            texts.append(render_html(db))
+        finally:
+            db.close()
+    assert texts[0] == texts[1]
+
+
+def test_incomplete_keeps_room_map_and_legend():
+    db = _db("levels/the-well.yaml", max_states=5)
+    try:
+        t = render_html(db)
+    finally:
+        db.close()
+    assert 'aria-label="Room map"' in t and "Legend" in t and "not classified" in t
+
+
+def test_self_loop_has_arrowhead(tmp_path):
+    p = tmp_path / "l.yaml"
+    p.write_text("name: l\nstart: a\ngoal: {room: b}\nrooms:\n  a: {}\n  b: {}\n"
+                 "exits:\n  - {from: a, to: a}\n  - {from: a, to: b}\n")
+    out = tmp_path / "l.html"
+    assert main(["picture", str(p), "-o", str(out)]) == 0
+    t = out.read_text(encoding="utf-8")
+    paths = len(re.findall(r'<path class="(?:exit|move)', t))
+    assert paths >= 4 and paths == len(re.findall(r'</path><polygon class="head', t))

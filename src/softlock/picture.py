@@ -14,6 +14,7 @@ from collections import defaultdict, deque
 import relate
 
 from softlock.checks import Q_FATAL_MOVES, Q_LEVEL, Q_STATE_COUNT, Q_TRAPS, run_checks
+from softlock.report import _plural
 
 MAX_DRAWN_STATES = 400
 
@@ -98,11 +99,21 @@ def _edge(x1: float, y1: float, x2: float, y2: float, bend: float, trim1: float,
 def _loop(x: float, y: float, r: float):
     p = [x - r * 0.6, y - r * 0.8, x - r * 2, y - r * 3.2, x + r * 2, y - r * 3.2, x + r * 0.6, y - r * 0.8]
     d = f"M{_num(p[0])},{_num(p[1])} C{_num(p[2])},{_num(p[3])} {_num(p[4])},{_num(p[5])} {_num(p[6])},{_num(p[7])}"
-    return d, (x, y - r * 2.7)
+    ex, ey = p[6], p[7]
+    ux, uy = (p[6] - p[4]), (p[7] - p[5])
+    n = math.hypot(ux, uy)
+    ux, uy = ux / n, uy / n
+    size = 8
+    head = (
+        f"{_num(ex)},{_num(ey)} "
+        f"{_num(ex - ux * size - uy * size / 2.5)},{_num(ey - uy * size + ux * size / 2.5)} "
+        f"{_num(ex - ux * size + uy * size / 2.5)},{_num(ey - uy * size - ux * size / 2.5)}"
+    )
+    return d, head, (x, y - r * 2.7)
 
 
 def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> str:
-    rooms = [(r["name"], list(r["items"])) for r in db.execute(Q_PIC_ROOMS).fetchall()]
+    rooms = [(r["name"], sorted(r["items"])) for r in db.execute(Q_PIC_ROOMS).fetchall()]
     exits = db.execute(Q_PIC_EXITS).fetchall()
     adj: dict[str, list[str]] = defaultdict(list)
     for e in exits:
@@ -135,8 +146,9 @@ def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> s
         text = "" if e["requires"] in ("", "true") else e["requires"]  # label only what gates the exit
         ax, ay = pos[a][0] + bw / 2, pos[a][1] + bh / 2
         if a == b:
-            d, (lx, ly) = _loop(ax, pos[a][1], 10)
-            parts.append(f'<path class="exit" d="{d}"><title>{_esc(e["id"])}</title></path>')
+            d, head, (lx, ly) = _loop(ax, pos[a][1], 10)
+            parts.append(f'<path class="exit" d="{d}"><title>{_esc(e["id"])}</title></path>'
+                         f'<polygon class="head" points="{head}"/>')
             if text:
                 labels.append((lx, ly - 4 - 12 * k, text))
             continue
@@ -206,16 +218,14 @@ def _state_graph(db: relate.Connection, complete: bool) -> str:
         k = pair_seen[(a, b)]
         pair_seen[(a, b)] += 1
         if a == b:
-            d, (lx, ly) = _loop(x1, y1, r)
-            head = ""
+            d, head, (lx, ly) = _loop(x1, y1, r)
         else:
             forward = depth.get(a, 0) < depth.get(b, 0)
             bend = (0 if forward else 30) + 14 * k
             d, head, (lx, ly) = _edge(x1, y1, x2, y2, bend, r + 1, r + 2)
         cls = "move fatal" if is_fatal else "move"
         shape = f'<path class="{cls}" d="{d}"><title>{_esc(label)}</title></path>'
-        if head:
-            shape += f'<polygon class="head{" fatal" if is_fatal else ""}" points="{head}"/>'
+        shape += f'<polygon class="head{" fatal" if is_fatal else ""}" points="{head}"/>'
         (bold if is_fatal else plain).append(shape)
         if is_fatal:
             labels.append(f'<text class="flabel" x="{_num(lx)}" y="{_num(ly - 6)}">{_esc(label)}</text>')
@@ -268,7 +278,7 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
     counts = ""
     banner = ""
     if complete:
-        counts = f", {len(report.traps)} trap states, {len(report.fatal_moves)} fatal moves"
+        counts = f", {_plural(len(report.traps), 'trap state')}, {_plural(len(report.fatal_moves), 'fatal move')}"
     else:
         banner = (f'<p class="banner">INCOMPLETE: state limit {_esc(level["max_states"])} reached; '
                   "nothing is guaranteed</p>")
@@ -281,7 +291,7 @@ def render_html(db: relate.Connection, max_drawn_states: int = MAX_DRAWN_STATES)
         f"<title>SoftLock: {_esc(level['name'])}</title>"
         f"<style>{_CSS}</style></head><body>"
         f"<h1>{_esc(level['name'])}</h1>"
-        f'<p><span class="verdict">{_esc(report.verdict)}</span> ({n_states} states{counts})</p>'
+        f'<p><span class="verdict">{_esc(report.verdict)}</span> ({_plural(n_states, 'state')}{counts})</p>'
         f"{banner}"
         "<h2>Room map</h2>"
         f'<div class="scroll">{_room_map(db, start_room, goal_rooms)}</div>'
