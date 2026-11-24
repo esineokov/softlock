@@ -172,6 +172,8 @@ def parse_level(data: dict, name: str) -> Level:
             raise LevelError(f"{where}: 'both' must be true or false, got {spec['both']!r}")
         if spec.get("door") is not None:
             _name(spec["door"], f"{where} door")
+            if spec.get("consumes") is None:
+                raise LevelError(f"{where}: 'door' needs 'consumes' (only an exit that spends items is a door)")
         _room(rooms, a, where)
         _room(rooms, b, where)
         both = bool(spec.get("both"))
@@ -254,4 +256,9 @@ def load_level(path: str | os.PathLike) -> Level:
         raise LevelError(f"{p}: cannot read file: {e.strerror or e}") from e
     except UnicodeDecodeError as e:
         raise LevelError(f"{p}: cannot parse YAML: {e}") from e
-    return parse_level_text(text, p.stem, str(p))
+    try:
+        return parse_level_text(text, p.stem, str(p))
+    except LevelError as e:
+        if str(e).startswith(f"{p}: "):
+            raise
+        raise LevelError(f"{p}: {e}") from e

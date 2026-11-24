@@ -104,3 +104,27 @@ def test_verify_store_reports_unreadable_store(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "STALE the-well: cannot read store (" in out
     assert "Traceback" not in out
+
+
+def test_single_level_commands_reject_a_directory(tmp_path, capsys):
+    for argv in (["solve", "levels"], ["explain", "levels"], ["suggest", "levels"],
+                 ["picture", "levels", "-o", str(tmp_path / "p.html")]):
+        assert main(argv) == 2, argv
+        err = capsys.readouterr().err
+        assert err.strip() == "error: levels: not a level file", argv
+    assert not (tmp_path / "p.html").exists()
+
+
+def test_relate_error_is_reported_without_traceback(monkeypatch, capsys):
+    import relate
+
+    def boom(*args, **kwargs):
+        raise relate.Error("store is broken")
+
+    monkeypatch.setattr("softlock.cli.analyze", boom)
+    assert main(["check", "levels/the-well.yaml"]) == 2
+    assert capsys.readouterr().err.strip() == "error: store is broken"
+    monkeypatch.setattr("softlock.cli.build_store", boom)
+    for argv in (["solve", "levels/the-well.yaml"], ["build", "levels/the-well.yaml", "--stores", "x"]):
+        assert main(argv) == 2, argv
+        assert capsys.readouterr().err.strip() == "error: store is broken", argv

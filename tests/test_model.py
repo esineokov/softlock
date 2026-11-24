@@ -107,3 +107,24 @@ def test_explicit_door_is_kept():
 def test_missing_file_is_level_error(tmp_path):
     with pytest.raises(LevelError, match="nope.yaml"):
         load_level(tmp_path / "nope.yaml")
+
+
+def test_door_without_consumes_is_an_error():
+    with pytest.raises(LevelError, match="exit a->b: 'door' needs 'consumes'"):
+        parse_level(dict(BASE, exits=[{"from": "a", "to": "b", "door": "gate"}]), "t")
+
+
+def test_load_level_errors_start_with_the_path(tmp_path):
+    p = tmp_path / "l.yaml"
+    p.write_text("start: a\ngoal: {room: zz}\nrooms: {a: {}}\n")
+    with pytest.raises(LevelError) as e:
+        load_level(p)
+    assert str(e.value) == f"{p}: goal: unknown room 'zz'"
+    p.write_text("start: [a\n")
+    with pytest.raises(LevelError) as e:
+        load_level(p)
+    assert str(e.value).startswith(f"{p}: cannot parse YAML") and str(e.value).count(str(p)) == 1
+    p.write_text("- a\n")
+    with pytest.raises(LevelError) as e:
+        load_level(p)
+    assert str(e.value) == f"{p}: top level must be a mapping"

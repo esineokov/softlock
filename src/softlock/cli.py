@@ -182,12 +182,19 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
-def _open_level(path: str) -> tuple[Level, relate.Connection]:
-    """Load one level file and build its store in memory."""
+def _level_file(path: str) -> Path:
+    """The path of one level file, or LevelError if it is a folder or missing."""
     p = Path(path)
+    if p.is_dir():
+        raise LevelError(f"{p}: not a level file")
     if not p.is_file():
         raise LevelError(f"{p}: no such file")
-    level = load_level(p)
+    return p
+
+
+def _open_level(path: str) -> tuple[Level, relate.Connection]:
+    """Load one level file and build its store in memory."""
+    level = load_level(_level_file(path))
     return level, _build(level, ":memory:")
 
 
@@ -274,10 +281,7 @@ def cmd_bisect(args: argparse.Namespace) -> int:
 
 def cmd_suggest(args: argparse.Namespace) -> int:
     try:
-        p = Path(args.level)
-        if not p.is_file():
-            raise LevelError(f"{p}: no such file")
-        level = load_level(p)
+        level = load_level(_level_file(args.level))
         result = find_fixes(level, report=analyze(level))
     except (LevelError, ValueError, OSError) as e:
         return _error(e)
@@ -391,4 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # a commit subject or file name may not fit the console
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
-    return args.func(args)
+    try:
+        return args.func(args)
+    except relate.Error as e:  # a store problem ends as `error: ...`, exit 2, not a traceback
+        return _error(e)
