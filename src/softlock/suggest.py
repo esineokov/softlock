@@ -2,31 +2,51 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 
-from softlock.checks import FatalMove, analyze
-from softlock.expr import parse
+from softlock.checks import FatalMove, Report, analyze
 from softlock.model import Exit, Level
 
 MAX_CHECKS = 200
-_FREE = parse(None).source
 
 
-def _is_free(e: Exit) -> bool:
-    return e.requires.source == _FREE and not e.consumes
+@dataclass(frozen=True)
+class Suggestions:
+    fixes: tuple[str, ...]
+    checks: int  # analyze calls made here, the initial one included unless a report was passed
+    exhausted: bool  # candidates were left untried because the budget ran out
+    verdict: str  # verdict of the original level
+
+
+def _needs_reverse(level: Level, e: Exit) -> bool:
+    """True when the reverse exit that `both: true` would add is not already there."""
+    return not any(
+        x.src == e.dst and x.dst == e.src and x.requires.source == e.requires.source
+        and not x.consumes
+        for x in level.exits
+    )
 
 
 def _two_way(level: Level, e: Exit) -> Level:
+    """Add the reverse exit exactly as `both: true` would (shared door if it consumes)."""
     n = 1 + sum(1 for x in level.exits if (x.src, x.dst) == (e.dst, e.src))
     eid = f"{e.dst}->{e.src}" if n == 1 else f"{e.dst}->{e.src}#{n}"
-    back = replace(e, id=eid, src=e.dst, dst=e.src)
-    return replace(level, exits=level.exits + (back,))
+    door = None
+    exits = level.exits
+    if e.consumes:
+        door = e.door if e.door and e.door != e.id else f"{e.src}<->{e.dst}"
+        exits = tuple(replace(x, door=door) if x.id == e.id else x for x in exits)
+    back = replace(e, id=eid, src=e.dst, dst=e.src, door=door)
+    return replace(level, exits=exits + (back,))
 
 
-def _candidates(level: Level, fatal: tuple[FatalMove, ...]):
+def _candidates(level: Level, fatal: tuple[FatalMove, ...]) -> Iterator[tuple[str, Level]]:
     """(text, edited level) pairs: kinds (a), then (b), then (c), each sorted by text."""
     by_id = {e.id: e for e in level.exits}
-    add, two_way, no_cost = {}, {}, {}
+    add: dict[str, Level] = {}
+    two_way: dict[str, Level] = {}
+    no_cost: dict[str, Level] = {}
     for f in fatal:
         for kind in f.consumed:
             for room, items in level.rooms.items():
@@ -37,7 +57,7 @@ def _candidates(level: Level, fatal: tuple[FatalMove, ...]):
         if e is None:
             continue
         if not f.consumed:
-            if not any(x.src == e.dst and x.dst == e.src and _is_free(x) for x in level.exits):
+            if _needs_reverse(level, e):
                 two_way[f"make {e.id} two-way"] = _two_way(level, e)
             continue
         for kind in f.consumed:
@@ -49,16 +69,28 @@ def _candidates(level: Level, fatal: tuple[FatalMove, ...]):
         yield from sorted(group.items())
 
 
-def suggest(level: Level, limit: int = 5, max_checks: int = MAX_CHECKS) -> list[str]:
-    report = analyze(level)
-    if report.verdict != "SOFTLOCK":
-        return []
-    found: list[str] = []
+def find_fixes(
+    level: Level, limit: int = 5, max_checks: int = MAX_CHECKS, report: Report | None = None
+) -> Suggestions:
     checks = 0
+    if report is None:
+        report = analyze(level)
+        checks = 1
+    if report.verdict != "SOFTLOCK":
+        return Suggestions((), checks, False, report.verdict)
+    found: list[str] = []
+    exhausted = False
     for text, edited in _candidates(level, report.fatal_moves):
-        if checks >= max_checks or len(found) >= limit:
+        if len(found) >= limit:
+            break
+        if checks >= max_checks:
+            exhausted = True
             break
         checks += 1
         if analyze(edited).verdict == "OK":
             found.append(text)
-    return found
+    return Suggestions(tuple(found), checks, exhausted, report.verdict)
+
+
+def suggest(level: Level, limit: int = 5) -> list[str]:
+    return list(find_fixes(level, limit).fixes)

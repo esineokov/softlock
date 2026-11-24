@@ -1,10 +1,8 @@
-import pytest
-
 from softlock import suggest as suggest_module
 from softlock.checks import analyze
 from softlock.cli import main
-from softlock.model import load_level
-from softlock.suggest import suggest
+from softlock.model import load_level, parse_level_text
+from softlock.suggest import Suggestions, find_fixes, suggest
 
 
 def test_suggestions_fix_the_level():
@@ -27,21 +25,127 @@ def test_limit_is_applied_after_ordering():
     assert suggest(level, limit=1) == ["add one more 'key' to kitchen"]
 
 
-def test_manor_suggestions_really_fix_it():
-    level = load_level("levels-broken/the-manor.yaml")
-    s = suggest(level, limit=50)
-    assert s and "add one more 'key' to hall" in s
-    assert analyze(level).verdict == "SOFTLOCK"
+def test_every_suggested_edit_really_fixes_the_level():
+    for name in ("one-key-two-doors", "the-well", "the-manor"):
+        level = load_level(f"levels-broken/{name}.yaml")
+        report = analyze(level)
+        assert report.verdict == "SOFTLOCK"
+        edits = dict(suggest_module._candidates(level, report.fatal_moves))
+        fixes = suggest(level, limit=50)
+        assert fixes
+        for text in fixes:
+            assert analyze(edits[text]).verdict == "OK", text
 
 
-def test_check_budget(monkeypatch):
+def _counting(monkeypatch):
     calls = []
     real = suggest_module.analyze
     monkeypatch.setattr(suggest_module, "analyze", lambda lv: calls.append(1) or real(lv))
+    return calls
+
+
+def test_budget_is_exact_without_a_report(monkeypatch):
+    calls = _counting(monkeypatch)
     level = load_level("levels-broken/one-key-two-doors.yaml")
-    assert suggest(level, limit=50, max_checks=1) == ["add one more 'key' to kitchen"]
-    assert len(calls) == 2  # the original level plus one candidate
+    r = find_fixes(level, limit=50, max_checks=1)
+    assert len(calls) == 1 and r.checks == 1
+    assert r.fixes == () and r.exhausted and r.verdict == "SOFTLOCK"
+
+
+def test_budget_with_a_report_counts_only_candidates(monkeypatch):
+    level = load_level("levels-broken/one-key-two-doors.yaml")
+    report = analyze(level)
+    calls = _counting(monkeypatch)
+    r = find_fixes(level, limit=50, max_checks=1, report=report)
+    assert len(calls) == 1 and r.checks == 1
+    assert r.fixes == ("add one more 'key' to kitchen",) and r.exhausted
+
+
+def test_not_exhausted_when_everything_was_tried_or_limit_reached():
+    level = load_level("levels-broken/one-key-two-doors.yaml")
+    assert not find_fixes(level, limit=50).exhausted
+    assert not find_fixes(level, limit=1).exhausted
+    assert find_fixes(level).checks == 3
+    assert find_fixes(load_level("levels/the-well.yaml")) == Suggestions((), 1, False, "OK")
+
+
+def test_default_cap():
     assert suggest_module.MAX_CHECKS == 200
+
+
+def _level(text):
+    return parse_level_text(text, "t")
+
+
+TWO_WAY = """
+start: a
+goal: {room: b}
+rooms: {a: {}, b: {}}
+exits:
+  - {from: a, to: b, both: true}
+"""
+
+
+def test_already_two_way_is_not_a_candidate():
+    level = _level(TWO_WAY)
+    assert suggest_module._needs_reverse(level, level.exits[0]) is False
+
+
+def test_gated_reverse_still_needs_a_free_one():
+    level = _level("""
+start: a
+goal: {room: b}
+rooms: {a: {}, b: {items: [rope]}}
+exits:
+  - {from: a, to: b}
+  - {from: b, to: a, requires: rope}
+""")
+    assert suggest_module._needs_reverse(level, level.exits[0]) is True
+    edited = suggest_module._two_way(level, level.exits[0])
+    assert [e.id for e in edited.exits] == ["a->b", "b->a", "b->a#2"]
+    assert edited.exits[2].door is None
+
+
+def test_consuming_exit_made_two_way_shares_a_door():
+    level = _level("""
+start: a
+goal: {room: b}
+rooms: {a: {items: [key]}, b: {}}
+exits:
+  - {from: a, to: b, requires: key, consumes: key}
+""")
+    edited = suggest_module._two_way(level, level.exits[0])
+    both = _level("""
+start: a
+goal: {room: b}
+rooms: {a: {items: [key]}, b: {}}
+exits:
+  - {from: a, to: b, requires: key, consumes: key, both: true}
+""")
+    assert [(e.id, e.door) for e in edited.exits] == [(e.id, e.door) for e in both.exits]
+    assert edited.exits[0].door == edited.exits[1].door == "a<->b"
+
+
+def test_cli_budget_exhausted_is_not_reported_as_no_fix(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "softlock.cli.find_fixes",
+        lambda level, report=None: find_fixes(level, max_checks=0, report=report),
+    )
+    assert main(["suggest", "levels-broken/the-manor.yaml"]) == 1
+    out = capsys.readouterr().out
+    assert "stopped after 0 re-checks without finding a fix; untried edits remain" in out
+    assert "no single edit" not in out
+
+
+def test_cli_partial_list_mentions_the_budget(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "softlock.cli.find_fixes",
+        lambda level, report=None: Suggestions(("make a->b two-way",), 7, True, "SOFTLOCK"),
+    )
+    assert main(["suggest", "levels-broken/the-well.yaml"]) == 1
+    out = capsys.readouterr().out
+    assert "1. make a->b two-way" in out
+    assert "(stopped after 7 re-checks; other fixes may exist)" in out
 
 
 def test_non_softlock_levels_give_nothing():
@@ -74,7 +178,9 @@ def test_cli_incomplete(capsys, monkeypatch):
 
 
 def test_cli_no_fix_found(capsys, monkeypatch):
-    monkeypatch.setattr("softlock.cli.suggest", lambda level: [])
+    monkeypatch.setattr(
+        "softlock.cli.find_fixes", lambda level, report=None: Suggestions((), 3, False, "SOFTLOCK")
+    )
     assert main(["suggest", "levels-broken/the-well.yaml"]) == 1
     assert "no single edit of the supported kinds fixes this level" in capsys.readouterr().out
 

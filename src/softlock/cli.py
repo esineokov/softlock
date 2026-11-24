@@ -20,7 +20,7 @@ from softlock.model import Level, LevelError, load_level
 from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
-from softlock.suggest import suggest
+from softlock.suggest import find_fixes
 
 EXPECT_FILE = "expected.yaml"
 
@@ -278,22 +278,26 @@ def cmd_suggest(args: argparse.Namespace) -> int:
         if not p.is_file():
             raise LevelError(f"{p}: no such file")
         level = load_level(p)
-        verdict = analyze(level).verdict
-        found = suggest(level)
+        result = find_fixes(level, report=analyze(level))
     except (LevelError, ValueError, OSError) as e:
         return _error(e)
-    if verdict == "OK":
+    if result.verdict == "OK":
         print("nothing to fix")
         return 0
-    if verdict != "SOFTLOCK":
-        print(f"nothing to suggest: the level is {verdict}")
-        return 2 if verdict == "INCOMPLETE" else 1
-    if not found:
-        print("no single edit of the supported kinds fixes this level")
+    if result.verdict != "SOFTLOCK":
+        print(f"nothing to suggest: the level is {result.verdict}")
+        return 2 if result.verdict == "INCOMPLETE" else 1
+    if not result.fixes:
+        if result.exhausted:
+            print(f"stopped after {result.checks} re-checks without finding a fix; untried edits remain")
+        else:
+            print("no single edit of the supported kinds fixes this level")
         return 1
     print("Single edits that remove every softlock:")
-    for i, text in enumerate(found, 1):
+    for i, text in enumerate(result.fixes, 1):
         print(f"{i}. {text}")
+    if result.exhausted:
+        print(f"(stopped after {result.checks} re-checks; other fixes may exist)")
     return 1
 
 

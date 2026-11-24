@@ -374,8 +374,11 @@ Confirm with: git show 225d69a -- :/levels/kitchen.yaml
 Which edits to try comes from the fatal moves of the original report: add one more copy of a spent item
 to a room where it already lies, make a one-way exit two-way, or make a door not consume the item that
 a fatal move spent. Each candidate is applied to a copy of the level and checked again from scratch with
-the same analysis as `check`; only candidates whose verdict is `OK` are listed (at most 5, from at most
-200 re-checks). The list is ordered: item edits, then two-way edits, then door edits, each alphabetically.
+the same analysis as `check`; only candidates whose verdict is `OK` are listed (at most 5). The list is
+ordered: item edits, then two-way edits, then door edits, each alphabetically. At most 200 re-checks are
+made in total; if that budget runs out before every edit was tried, the output says so
+(`(stopped after N re-checks; other fixes may exist)`, or `stopped after N re-checks without finding a fix;
+untried edits remain` when nothing was found) instead of claiming that no fix exists.
 
 A suggestion means "after this one edit, SoftLock reports no softlocks", not "this is the right design
 fix": the edit may change how the level plays, and a level with no suggestion may still be fixable some
