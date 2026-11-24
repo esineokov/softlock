@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
+from datetime import date
 from pathlib import Path
 
 import relate
 import yaml
 
+from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Report, analyze, run_checks
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.model import Level, LevelError, load_level
@@ -174,6 +177,22 @@ def cmd_check(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_bench(args: argparse.Namespace) -> int:
+    started = time.perf_counter()
+    rows = run_bench(args.count, args.seed)
+    seconds = time.perf_counter() - started
+    text = render_results(rows, args.count, args.seed, args.out, seconds, date.today().isoformat())
+    try:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as e:
+        return _error(f"{args.out}: cannot write: {e.strerror or e}")
+    s = summarize(rows)
+    print(f"{s['levels']} levels in {seconds:.1f} s, {s['incomplete']} incomplete -> {args.out}")
+    return 0
+
+
 def _positive(value: str) -> int:
     n = int(value)
     if n < 1:
@@ -199,6 +218,12 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--verify-store", action="store_true",
                    help="fail if a level's store differs from a fresh build")
     c.set_defaults(func=cmd_check)
+
+    n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
+    n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")
+    n.add_argument("--seed", type=int, default=1, help="first seed (default: 1)")
+    n.add_argument("--out", default="bench/results.md", help="results file (default: bench/results.md)")
+    n.set_defaults(func=cmd_bench)
 
     args = parser.parse_args(argv)
     return args.func(args)
