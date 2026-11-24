@@ -64,11 +64,11 @@ def test_flag_and_item_name_clash():
 
 def test_consuming_a_flag_and_reserved_names_and_dup_actions():
     acts = [{"id": "x", "room": "a", "sets": "f"}]
-    with pytest.raises(LevelError, match="f"):
+    with pytest.raises(LevelError, match="cannot consume flag"):
         parse_level(dict(BASE, actions=acts, exits=[{"from": "a", "to": "b", "consumes": "f"}]), "t")
     with pytest.raises(LevelError, match="open:"):
         parse_level(dict(BASE, actions=[{"id": "x", "room": "a", "sets": "open:d"}]), "t")
-    with pytest.raises(LevelError, match="x"):
+    with pytest.raises(LevelError, match="duplicate action"):
         parse_level(dict(BASE, actions=acts + acts), "t")
 
 def test_structural_errors(tmp_path):
@@ -79,3 +79,31 @@ def test_structural_errors(tmp_path):
     p.write_text("- a\n- b\n")
     with pytest.raises(LevelError):
         load_level(p)
+
+@pytest.mark.parametrize("patch, needle", [
+    ({"strat": "a"}, "strat"),
+    ({"goal": {"room": "b", "requirs": "key"}}, "requirs"),
+    ({"rooms": {"a": {"item": ["key"]}, "b": {}}}, "item"),
+    ({"exits": [{"from": "a", "to": "b", "consume": "key"}]}, "exit a->b: unknown key 'consume'"),
+    ({"exits": [{"from": "a", "to": "b", "id": "z"}]}, "'id'"),
+    ({"actions": [{"id": "x", "room": "a", "set": "f"}]}, "action x: unknown key 'set'"),
+    ({"exits": [{"from": "a", "to": "b", "both": "yes"}]}, "both"),
+    ({"rooms": {"a": {}, "b c": {}}}, "b c"),
+    ({"rooms": {"a": {"items": ["my key"]}, "b": {}}}, "my key"),
+    ({"rooms": {"a": {"items": ["and"]}, "b": {}}}, "and"),
+    ({"actions": [{"id": "do it", "room": "a"}]}, "do it"),
+    ({"actions": [{"id": "x", "room": "a", "sets": "9f"}]}, "9f"),
+    ({"exits": [{"from": "a", "to": "b", "consumes": "key", "door": "not"}]}, "not"),
+])
+def test_hardening(patch, needle):
+    with pytest.raises(LevelError) as e:
+        parse_level(dict(BASE, **patch), "t")
+    assert needle in str(e.value)
+
+def test_explicit_door_is_kept():
+    d = dict(BASE, exits=[{"from": "a", "to": "b", "consumes": "key", "door": "gate"}])
+    assert parse_level(d, "t").exits[0].door == "gate"
+
+def test_missing_file_is_level_error(tmp_path):
+    with pytest.raises(LevelError, match="nope.yaml"):
+        load_level(tmp_path / "nope.yaml")

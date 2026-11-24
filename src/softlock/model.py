@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,13 @@ import yaml
 from softlock.expr import Expr, ExprError, parse
 
 RESERVED_PREFIX = "open:"
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_KEYWORDS = frozenset({"true", "and", "or", "not"})
+_TOP_KEYS = {"name", "start", "goal", "rooms", "exits", "actions"}
+_GOAL_KEYS = {"room", "requires"}
+_ROOM_KEYS = {"items"}
+_EXIT_KEYS = {"from", "to", "requires", "consumes", "sets", "door", "both"}
+_ACTION_KEYS = {"id", "room", "requires", "consumes", "sets"}
 
 
 class LevelError(ValueError):
@@ -65,9 +73,18 @@ class Level:
 
 
 def _name(value: Any, where: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise LevelError(f"{where}: expected a non-empty name, got {value!r}")
+    if not isinstance(value, str) or not _NAME.fullmatch(value) or value in _KEYWORDS:
+        raise LevelError(
+            f"{where}: invalid name {value!r} (use letters, digits and '_', "
+            "not starting with a digit, and not true/and/or/not)"
+        )
     return value
+
+
+def _only_keys(spec: dict, allowed: set[str], where: str) -> None:
+    for key in spec:
+        if key not in allowed:
+            raise LevelError(f"{where}: unknown key {key!r}")
 
 
 def _names(value: Any, where: str) -> tuple[str, ...]:
@@ -99,6 +116,7 @@ def _room(rooms: dict[str, tuple[str, ...]], value: Any, where: str) -> str:
 def parse_level(data: dict, name: str) -> Level:
     if not isinstance(data, dict):
         raise LevelError(f"level {name}: top level must be a mapping")
+    _only_keys(data, _TOP_KEYS, f"level {name}")
     for key in ("start", "goal", "rooms"):
         if data.get(key) is None:
             raise LevelError(f"level {name}: missing '{key}'")
@@ -107,6 +125,7 @@ def parse_level(data: dict, name: str) -> Level:
     if not isinstance(data["goal"], dict):
         raise LevelError("goal: expected a mapping like {room: <name>}")
 
+    _only_keys(data["goal"], _GOAL_KEYS, "goal")
     rooms: dict[str, tuple[str, ...]] = {}
     for rname, body in data["rooms"].items():
         rname = _name(rname, "rooms")
@@ -114,6 +133,7 @@ def parse_level(data: dict, name: str) -> Level:
             body = {}
         if not isinstance(body, dict):
             raise LevelError(f"room {rname}: expected a mapping, got {body!r}")
+        _only_keys(body, _ROOM_KEYS, f"room {rname}")
         rooms[rname] = _names(body.get("items"), f"room {rname} items")
 
     start = _room(rooms, data["start"], "start")
@@ -134,7 +154,7 @@ def parse_level(data: dict, name: str) -> Level:
             id=eid, src=a, dst=b,
             requires=_expr(spec.get("requires"), where),
             consumes=consumes,
-            door=(door or eid) if consumes else None,
+            door=(spec.get("door") or door or eid) if consumes else None,
             sets=_names(spec.get("sets"), f"{where} sets"),
         ))
 
@@ -147,6 +167,11 @@ def parse_level(data: dict, name: str) -> Level:
         a = _name(spec.get("from"), f"exit #{i + 1} from")
         b = _name(spec.get("to"), f"exit #{i + 1} to")
         where = f"exit {a}->{b}"
+        _only_keys(spec, _EXIT_KEYS, where)
+        if not isinstance(spec.get("both", False), bool):
+            raise LevelError(f"{where}: 'both' must be true or false, got {spec['both']!r}")
+        if spec.get("door") is not None:
+            _name(spec["door"], f"{where} door")
         _room(rooms, a, where)
         _room(rooms, b, where)
         both = bool(spec.get("both"))
@@ -163,6 +188,7 @@ def parse_level(data: dict, name: str) -> Level:
             raise LevelError(f"action #{i + 1}: expected a mapping, got {spec!r}")
         aid = _name(spec.get("id"), f"action #{i + 1} id")
         where = f"action {aid}"
+        _only_keys(spec, _ACTION_KEYS, where)
         if any(a.id == aid for a in actions):
             raise LevelError(f"{where}: duplicate action id")
         actions.append(Action(
@@ -212,6 +238,8 @@ def load_level(path: str | os.PathLike) -> Level:
     p = Path(path)
     try:
         data = yaml.safe_load(p.read_bytes().decode("utf-8"))
+    except OSError as e:
+        raise LevelError(f"{p}: cannot read file: {e.strerror or e}") from e
     except (yaml.YAMLError, UnicodeDecodeError) as e:
         raise LevelError(f"{p}: cannot parse YAML: {e}") from e
     if not isinstance(data, dict):
