@@ -126,3 +126,33 @@ def test_render_lines_pinned():
 def test_incomplete_limit_comes_from_level_max_states():
     r = analyze(load_level("levels-broken/one-key-two-doors.yaml"), max_states=4)
     assert r.max_states == 4 and "state limit 4 reached" in render(r)
+
+
+def _manor():
+    return analyze(load_level("levels-broken/the-manor.yaml"))
+
+
+def test_reason_skips_exits_whose_door_is_already_open():
+    cellar = [f for f in _manor().fatal_moves if f.label == "open hall->cellar"]
+    assert len(cellar) == 6
+    opened = [f for f in cellar if "open hall->study" in f.path]
+    assert opened
+    assert {f.reason for f in opened} == {"key is spent, but library->gallery still needs it"}
+    first = [f for f in cellar if f.path == ("take key in hall",)]
+    assert [f.reason for f in first] == [
+        "key is spent, but hall->study still needs it; "
+        "key is spent, but library->gallery still needs it"]
+
+
+def test_render_groups_fatal_moves_by_ref():
+    r = _manor()
+    assert len(r.fatal_moves) > 1
+    out = render(r)
+    lines = out.splitlines()
+    assert lines[0].endswith(f"{len(r.fatal_moves)} fatal moves)")
+    i = lines.index("Fatal move: open hall->cellar  (fatal in 6 different situations; the shortest is shown)")
+    assert lines[i + 1] == "  how to get there: take key in hall"
+    assert lines[i + 2] == ("  why: key is spent, but hall->study still needs it; "
+                            "key is spent, but library->gallery still needs it")
+    refs = {f.ref for f in r.fatal_moves}
+    assert out.count("Fatal move:") == len(refs)

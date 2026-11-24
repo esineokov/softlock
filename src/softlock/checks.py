@@ -32,9 +32,10 @@ RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS 
 Q_REASON = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 UNWIND m.consumed AS lost
-WITH DISTINCT m, lost
+WITH DISTINCT a, m, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
 WHERE (x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
 RETURN DISTINCT lost, x.id AS needed_by ORDER BY needed_by"""
 

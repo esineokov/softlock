@@ -30,9 +30,15 @@ def render(r: Report) -> str:
             f"{r.level}: SOFTLOCK  ({_plural(r.states, 'state')}, "
             f"{_plural(len(r.traps), 'trap state')}, {_plural(len(r.fatal_moves), 'fatal move')})"
         )
+        groups: dict[str, list] = {}
         for f in r.fatal_moves:
+            groups.setdefault(f.ref, []).append(f)
+        for members in groups.values():
+            f = min(members, key=lambda m: (len(m.path), m.src))
             lines.append("")
-            lines.append(f"Fatal move: {f.label}")
+            note = (f"  (fatal in {len(members)} different situations; the shortest is shown)"
+                    if len(members) > 1 else "")
+            lines.append(f"Fatal move: {f.label}{note}")
             lines.append("  how to get there: " + (", ".join(f.path) if f.path else "from the start"))
             lines.append(f"  why: {f.reason}")
     elif r.verdict == "UNBEATABLE":
