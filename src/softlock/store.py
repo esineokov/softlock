@@ -102,6 +102,15 @@ def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_sta
         "CREATE (x:Action {id: e.id, requires: e.requires}), (x)-[:IN_ROOM]->(room)",
         {"r": actions},
     )
+    # The goal is part of the level graph, so a reason query can name it as "the goal".
+    run(
+        "MATCH (room:Room {name: $room}) "
+        "CREATE (g:Goal {room: $room, requires: $requires}), (g)-[:IN_ROOM]->(room) "
+        "WITH g UNWIND $needs AS n MATCH (t {name: n}) WHERE t:ItemKind OR t:Flag "
+        "CREATE (g)-[:NEEDS]->(t)",
+        {"room": level.goal.room, "requires": level.goal.requires.source,
+         "needs": sorted(level.goal.requires.names())},
+    )
     for label, rows in (("Exit", exits), ("Action", actions)):
         for rel, field, target in (
             ("NEEDS", "needs", "ItemKind"), ("NEEDS", "needs", "Flag"),

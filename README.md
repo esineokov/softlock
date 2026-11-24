@@ -83,7 +83,8 @@ The store holds two graphs side by side: the level as written, and the state gra
 | `(:Flag)` | `name` |
 | `(:Room)-[:HAS_EXIT]->(:Exit)-[:LEADS_TO]->(:Room)` | `Exit.id`, `Exit.requires` (source text), `Exit.door` |
 | `(:Action)-[:IN_ROOM]->(:Room)` | `Action.id`, `Action.requires` |
-| `(:Exit or :Action)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item |
+| `(:Goal)-[:IN_ROOM]->(:Room)` | `Goal.room`, `Goal.requires` (source text); one per level |
+| `(:Exit or :Action or :Goal)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item |
 | `(:Exit or :Action)-[:CONSUMES]->(:ItemKind)`, `-[:SETS]->(:Flag)` | none |
 | `(:State)-[:IN]->(:Room)` | `id` (int), `key`, `room`, `inv` (item names, repeated by quantity), `flags` (sorted list), `start` (bool), `goal` (bool), `winnable` (`true` or absent) |
 | `(:State)-[:MOVE]->(:State)` | `kind` (`go`, `take`, `do`), `label`, `ref` (the exit, item or action used), `consumed` (list) |
@@ -118,24 +119,52 @@ RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags ORDER BY id
 ```cypher
 MATCH (a:State)-[m:MOVE]->(b:State)
 WHERE a.winnable = true AND b.winnable IS NULL
-RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS ref,
-       m.consumed AS consumed ORDER BY src, label
+RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS label,
+       m.ref AS ref, m.consumed AS consumed ORDER BY src, label
 ```
 
 `Q_REASON`: why a move is fatal. It joins the state graph with the level graph: which spent
-item is still needed by an exit or action that a winning path uses (doors already opened are
-skipped). If it returns nothing, the report says "no way back from <room>".
+item is still needed by the goal, or by an exit or action that a winning path uses. Skipped are
+doors already opened, the other side of the door being opened, and actions whose flags are
+already set (that use was already made).
 
 ```cypher
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE (x:Exit OR x:Action) AND x.id <> m.ref
+WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
-RETURN DISTINCT lost, x.id AS needed_by ORDER BY needed_by
+  AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
+  AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
+           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT f.name IN a.flags })
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+ORDER BY needed_by
 ```
+
+`Q_REASON_CHANGED`: the same question for what a move adds instead of what it spends: a flag the
+move sets that was not set before, or the item a `take` picks up, and the exits, actions or goal
+that depend on that name. It only shows that the name appears in their `requires`; it does not
+evaluate the expression.
+
+```cypher
+MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+MATCH (via)-[r:SETS|IS_A]->(n)
+WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
+  AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
+WITH DISTINCT a, m, n
+MATCH (x)-[:NEEDS]->(n)
+WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+RETURN DISTINCT CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name,
+       CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+ORDER BY what, name, needed_by
+```
+
+If neither query returns a row, the report says "no way back from <room>" for a move between
+rooms, and "after this move the goal can no longer be reached" for any other move.
 
 The verdict is `OK` (no trap states), `SOFTLOCK` (the start is winnable, but trap states exist),
 `UNBEATABLE` (the start is not winnable) or `INCOMPLETE` (the state cap was reached; then no
@@ -459,6 +488,8 @@ Read this with its limits:
   claim about softlocks is made.
 - The check is only as good as the YAML: if the description of the level differs from the
   game, so does the verdict.
+- The "why" line lists other uses of the spent item (or of the changed flag or picked-up item)
+  that occur on some winning path. It is an explanation aid, not a minimal cause.
 - `stores/**/graph.json` is a single line, so a plain `git diff` is unreadable. Enable a
   readable diff locally (`.gitattributes` already maps these files to the `json` diff driver):
 

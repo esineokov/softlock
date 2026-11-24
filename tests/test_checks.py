@@ -172,3 +172,102 @@ def test_start_is_goal_with_one_way_exit_is_ok():
               "exits": [{"from": "a", "to": "pit"}]})
     r = analyze(lv)
     assert r.verdict == "OK" and r.states == 1 and r.walkthrough == ()
+
+
+def _reasons(r, label):
+    return [f.reason for f in r.fatal_moves if f.label == label]
+
+
+def test_reason_flag_set_by_action_closes_an_exit():
+    lv = _lv({"start": "hall", "goal": {"room": "exit"}, "rooms": {"hall": {}, "exit": {}},
+              "exits": [{"from": "hall", "to": "exit", "requires": "not alarm"}],
+              "actions": [{"id": "trip_alarm", "room": "hall", "sets": "alarm"}]})
+    assert _reasons(analyze(lv), "do trip_alarm") == [
+        "flag 'alarm' is now set, and hall->exit depends on it"]
+
+
+def test_reason_flag_set_by_two_way_exit():
+    lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {}, "b": {}, "g": {}},
+              "exits": [{"from": "a", "to": "b", "both": True, "sets": "seen"},
+                        {"from": "a", "to": "g", "requires": "not seen"}]})
+    assert _reasons(analyze(lv), "go a->b") == ["flag 'seen' is now set, and a->g depends on it"]
+
+
+def test_reason_item_pickup_closes_an_exit():
+    lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {"items": ["cursed"]}, "g": {}},
+              "exits": [{"from": "a", "to": "g", "requires": "not cursed"}]})
+    assert _reasons(analyze(lv), "take cursed in a") == [
+        "item 'cursed' is now carried, and a->g depends on it"]
+
+
+def test_reason_goal_needs_the_spent_item():
+    lv = _lv({"start": "a", "goal": {"room": "g", "requires": "key"},
+              "rooms": {"a": {"items": ["key"]}, "b": {}, "g": {}},
+              "exits": [{"from": "a", "to": "b", "both": True, "consumes": "key"},
+                        {"from": "a", "to": "g", "both": True}]})
+    assert _reasons(analyze(lv), "open a->b") == ["key is spent, but the goal still needs it"]
+
+
+def test_reason_names_the_goal_for_a_flag():
+    lv = _lv({"start": "a", "goal": {"room": "g", "requires": "not used"},
+              "rooms": {"a": {}, "g": {}},
+              "exits": [{"from": "a", "to": "g"}],
+              "actions": [{"id": "pull", "room": "a", "sets": "used"}]})
+    assert _reasons(analyze(lv), "do pull") == ["flag 'used' is now set, and the goal depends on it"]
+
+
+def test_reason_fallback_text_depends_on_the_kind_of_move():
+    # `wave` sets a flag that nothing needs, so neither reason query finds anything for it
+    from softlock.checks import _reason
+    from softlock.expand import expand
+    from softlock.store import build_store
+    lv = _lv({"start": "a", "goal": {"room": "g"}, "rooms": {"a": {}, "g": {}},
+              "exits": [{"from": "a", "to": "g"}],
+              "actions": [{"id": "wave", "room": "a", "sets": "waved"}]})
+    g = expand(lv)
+    m = next(m for m in g.moves if m.label == "do wave")
+    db = build_store(lv, g)
+    try:
+        assert _reason(db, m.src, m.dst, "a", "do") == "after this move the goal can no longer be reached"
+        assert _reason(db, m.src, m.dst, "a", "take") == "after this move the goal can no longer be reached"
+        assert _reason(db, m.src, m.dst, "a", "go") == "no way back from a"
+    finally:
+        db.close()
+
+
+def test_reason_does_not_blame_the_other_side_of_the_same_door():
+    from softlock.checks import Q_REASON
+    from softlock.expand import expand
+    from softlock.store import build_store
+    lv = _lv({"start": "hall", "goal": {"room": "tower"},
+              "rooms": {"hall": {"items": ["key"]}, "cellar": {}, "attic": {"items": ["key"]},
+                        "tower": {}},
+              "exits": [{"from": "hall", "to": "cellar", "both": True, "consumes": "key",
+                         "sets": "visited"},
+                        {"from": "hall", "to": "attic", "both": True, "requires": "not visited"},
+                        {"from": "hall", "to": "tower", "consumes": "key"}]})
+    db = build_store(lv, expand(lv))
+    try:
+        from softlock.checks import run_checks
+        r = run_checks(db)
+        f = [f for f in r.fatal_moves if f.label == "open hall->cellar"][0]
+        rows = [dict(x) for x in db.execute(Q_REASON, {"src": f.src, "dst": f.dst}).fetchall()]
+    finally:
+        db.close()
+    assert rows == [{"lost": "key", "needed_by": "hall->tower"}]
+    assert "cellar->hall" not in f.reason
+
+
+def test_reason_skips_an_action_whose_flags_are_already_set():
+    lv = _lv({"start": "hall", "goal": {"room": "tower"},
+              "rooms": {"hall": {"items": ["key", "key"]}, "tower": {}, "pit": {}},
+              "exits": [{"from": "hall", "to": "tower", "requires": "wound", "consumes": "key"},
+                        {"from": "hall", "to": "pit", "consumes": "key"},
+                        {"from": "pit", "to": "hall"}],
+              "actions": [{"id": "wind_clock", "room": "hall", "consumes": "key", "sets": "wound"}]})
+    pit = [f for f in analyze(lv).fatal_moves if f.label == "open hall->pit"]
+    wound = [f for f in pit if "do wind_clock" in f.path]
+    assert wound and {f.reason for f in wound} == {"key is spent, but hall->tower still needs it"}
+    unwound = [f for f in pit if "do wind_clock" not in f.path]
+    assert unwound and {f.reason for f in unwound} == {
+        "key is spent, but hall->tower still needs it; key is spent, but wind_clock still needs it"}

@@ -24,20 +24,43 @@ RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags ORDER BY id"""
 Q_FATAL_MOVES = """\
 MATCH (a:State)-[m:MOVE]->(b:State)
 WHERE a.winnable = true AND b.winnable IS NULL
-RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS ref,
-       m.consumed AS consumed ORDER BY src, label"""
+RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS label,
+       m.ref AS ref, m.consumed AS consumed ORDER BY src, label"""
 
 # What else needed the spent item and is used on a winning path: joins the state graph
-# with the level graph.
-Q_REASON = """\
-MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+# with the level graph. A needer is an exit or action that a winning path uses, or the goal.
+# Skipped: the move itself, a door already open in the source state, the other side of the
+# door being opened, and an action whose flags are all already set (that use was made).
+Q_REASON = """MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE (x:Exit OR x:Action) AND x.id <> m.ref
+WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
-RETURN DISTINCT lost, x.id AS needed_by ORDER BY needed_by"""
+  AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
+  AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
+           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT f.name IN a.flags })
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+ORDER BY needed_by"""
+
+# What the move changed that something else depends on: a flag the move sets (exit or action
+# SETS) that was not set before, or the item kind of a `take`; and a needer of that name that a
+# winning path uses (an exit or action on a winnable -> winnable move), or the goal.
+# It establishes only that the changed name appears in the needer's `requires`; it does not
+# evaluate the expression, so it does not prove that this change is what closes the needer.
+Q_REASON_CHANGED = """MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+MATCH (via)-[r:SETS|IS_A]->(n)
+WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
+  AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
+WITH DISTINCT a, m, n
+MATCH (x)-[:NEEDS]->(n)
+WHERE x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+RETURN DISTINCT CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name,
+       CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
+ORDER BY what, name, needed_by"""
 
 Q_DEAD_ROOMS = "MATCH (r:Room) WHERE NOT EXISTS { MATCH (:State)-[:IN]->(r) } RETURN r.name AS name ORDER BY name"
 
@@ -105,11 +128,17 @@ def _steps(db: relate.Connection, q: str, name: str, **params) -> tuple[str, ...
     return tuple(rows[0]["steps"])
 
 
-def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
-    rows = _rows(db, Q_REASON, src=src, dst=dst)
-    if rows:
-        return "; ".join(f"{r['lost']} is spent, but {r['needed_by']} still needs it" for r in rows)
-    return f"no way back from {dst_room}"
+def _reason(db: relate.Connection, src: int, dst: int, dst_room: str, kind: str) -> str:
+    parts = [f"{r['lost']} is spent, but {r['needed_by']} still needs it"
+             for r in _rows(db, Q_REASON, src=src, dst=dst)]
+    for r in _rows(db, Q_REASON_CHANGED, src=src, dst=dst):
+        state = "set" if r["what"] == "flag" else "carried"
+        parts.append(f"{r['what']} '{r['name']}' is now {state}, and {r['needed_by']} depends on it")
+    if parts:
+        return "; ".join(parts)
+    if kind == "go":
+        return f"no way back from {dst_room}"
+    return "after this move the goal can no longer be reached"
 
 
 def walkthroughs(db: relate.Connection, k: int = 3) -> list[tuple[str, ...]]:
@@ -146,7 +175,7 @@ def run_checks(db: relate.Connection) -> Report:
             src=r["src"], dst=r["dst"], label=r["label"], ref=r["ref"],
             consumed=tuple(r["consumed"] or ()),
             path=_steps(db, Q_PATH_TO_STATE, "Q_PATH_TO_STATE", id=r["src"]) if r["src"] != start["id"] else (),
-            reason=_reason(db, r["src"], r["dst"], r["dst_room"]),
+            reason=_reason(db, r["src"], r["dst"], r["dst_room"], r["kind"]),
         )
         for r in _rows(db, Q_FATAL_MOVES)
     )
