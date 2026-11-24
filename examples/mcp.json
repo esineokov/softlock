@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "softlock-level": {
+      "command": "relate",
+      "args": [
+        "serve", "--mcp", "stdio",
+        "--database", "stores/levels-broken/one-key-two-doors",
+        "--read-only"
+      ]
+    }
+  }
+}

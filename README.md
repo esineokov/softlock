@@ -313,6 +313,19 @@ The result: [docs/one-key-two-doors.html](docs/one-key-two-doors.html) (screensh
 
 ![Room map and state graph of one-key-two-doors](docs/one-key-two-doors.png)
 
+### Ask an agent (MCP)
+
+`examples/mcp.json` is an example MCP server entry (`softlock-level`) for an AI agent that
+speaks the Model Context Protocol. It starts the Relate CLI with `relate serve --mcp stdio --read-only`
+on the committed store `stores/levels-broken/one-key-two-doors`. The agent gets two tools,
+`get_schema` and `read_cypher`, and can only read: a write query is rejected. The `relate` CLI is a
+separate download from the [Relate releases](https://github.com/relatedb/relate/releases); it must
+be on your `PATH`, and the config is meant to be used from the repository root. [docs/agent-questions.md](docs/agent-questions.md) lists four questions (why
+a state is a trap, which move is fatal, what else needs the spent item, how many states are still
+winnable), each with the Cypher an agent would run and the rows the store returns. I ran the server
+by hand over stdio with Relate 1.2.0 and these queries; I have not tested any particular AI client.
+Everything else in SoftLock works without an agent.
+
 ### Checking every change
 
 `.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,
