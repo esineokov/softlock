@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 _TOKEN = re.compile(r"\s*(?:(>=)|([()])|(\d+)|([A-Za-z_][A-Za-z0-9_]*))")
 _KEYWORDS = frozenset({"true", "and", "or", "not"})
@@ -31,8 +31,8 @@ _Eval = Callable[[Mapping[str, int], Collection[str]], bool]
 @dataclass(frozen=True)
 class Expr:
     source: str
-    _fn: _Eval
-    _names: frozenset[str]
+    _fn: _Eval = field(compare=False, repr=False)
+    _names: frozenset[str] = field(compare=False, repr=False)
 
     def evaluate(self, inv: Mapping[str, int], flags: Collection[str]) -> bool:
         return self._fn(inv, flags)

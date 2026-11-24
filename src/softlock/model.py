@@ -1,0 +1,219 @@
+"""Level model and YAML loader (format v1)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from softlock.expr import Expr, ExprError, parse
+
+RESERVED_PREFIX = "open:"
+
+
+class LevelError(ValueError):
+    """Raised when a level description is invalid."""
+
+
+@dataclass(frozen=True)
+class Exit:
+    id: str
+    src: str
+    dst: str
+    requires: Expr
+    consumes: tuple[str, ...]
+    door: str | None
+    sets: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Action:
+    id: str
+    room: str
+    requires: Expr
+    consumes: tuple[str, ...]
+    sets: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Goal:
+    room: str
+    requires: Expr
+
+
+@dataclass(frozen=True)
+class Level:
+    name: str
+    start: str
+    goal: Goal
+    rooms: dict[str, tuple[str, ...]]
+    exits: tuple[Exit, ...]
+    actions: tuple[Action, ...]
+
+    @property
+    def item_kinds(self) -> frozenset[str]:
+        return frozenset(i for items in self.rooms.values() for i in items)
+
+    @property
+    def flags(self) -> frozenset[str]:
+        names = {s for e in self.exits for s in e.sets}
+        names |= {s for a in self.actions for s in a.sets}
+        return frozenset(names)
+
+
+def _name(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise LevelError(f"{where}: expected a non-empty name, got {value!r}")
+    return value
+
+
+def _names(value: Any, where: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (_name(value, where),)
+    if isinstance(value, list):
+        return tuple(_name(v, where) for v in value)
+    raise LevelError(f"{where}: expected a name or a list of names, got {value!r}")
+
+
+def _expr(value: Any, where: str) -> Expr:
+    if value is not None and not isinstance(value, str):
+        raise LevelError(f"{where}: requires must be a string, got {value!r}")
+    try:
+        return parse(value)
+    except ExprError as e:
+        raise LevelError(f"{where}: {e}") from e
+
+
+def _room(rooms: dict[str, tuple[str, ...]], value: Any, where: str) -> str:
+    room = _name(value, where)
+    if room not in rooms:
+        raise LevelError(f"{where}: unknown room {room!r}")
+    return room
+
+
+def parse_level(data: dict, name: str) -> Level:
+    if not isinstance(data, dict):
+        raise LevelError(f"level {name}: top level must be a mapping")
+    for key in ("start", "goal", "rooms"):
+        if data.get(key) is None:
+            raise LevelError(f"level {name}: missing '{key}'")
+    if not isinstance(data["rooms"], dict):
+        raise LevelError("rooms: expected a mapping of room name to its description")
+    if not isinstance(data["goal"], dict):
+        raise LevelError("goal: expected a mapping like {room: <name>}")
+
+    rooms: dict[str, tuple[str, ...]] = {}
+    for rname, body in data["rooms"].items():
+        rname = _name(rname, "rooms")
+        if body is None:
+            body = {}
+        if not isinstance(body, dict):
+            raise LevelError(f"room {rname}: expected a mapping, got {body!r}")
+        rooms[rname] = _names(body.get("items"), f"room {rname} items")
+
+    start = _room(rooms, data["start"], "start")
+    goal = Goal(
+        _room(rooms, data["goal"].get("room"), "goal"),
+        _expr(data["goal"].get("requires"), "goal"),
+    )
+
+    exits: list[Exit] = []
+    seen_pairs: dict[tuple[str, str], int] = {}
+
+    def add_exit(a: str, b: str, spec: dict, door: str | None, where: str) -> None:
+        n = seen_pairs.get((a, b), 0) + 1
+        seen_pairs[(a, b)] = n
+        eid = f"{a}->{b}" if n == 1 else f"{a}->{b}#{n}"
+        consumes = _names(spec.get("consumes"), f"{where} consumes")
+        exits.append(Exit(
+            id=eid, src=a, dst=b,
+            requires=_expr(spec.get("requires"), where),
+            consumes=consumes,
+            door=(door or eid) if consumes else None,
+            sets=_names(spec.get("sets"), f"{where} sets"),
+        ))
+
+    raw_exits = data.get("exits") or []
+    if not isinstance(raw_exits, list):
+        raise LevelError("exits: expected a list")
+    for i, spec in enumerate(raw_exits):
+        if not isinstance(spec, dict):
+            raise LevelError(f"exit #{i + 1}: expected a mapping, got {spec!r}")
+        a = _name(spec.get("from"), f"exit #{i + 1} from")
+        b = _name(spec.get("to"), f"exit #{i + 1} to")
+        where = f"exit {a}->{b}"
+        _room(rooms, a, where)
+        _room(rooms, b, where)
+        both = bool(spec.get("both"))
+        add_exit(a, b, spec, f"{a}<->{b}" if both else None, where)
+        if both:
+            add_exit(b, a, spec, f"{a}<->{b}", f"exit {b}->{a}")
+
+    actions: list[Action] = []
+    raw_actions = data.get("actions") or []
+    if not isinstance(raw_actions, list):
+        raise LevelError("actions: expected a list")
+    for i, spec in enumerate(raw_actions):
+        if not isinstance(spec, dict):
+            raise LevelError(f"action #{i + 1}: expected a mapping, got {spec!r}")
+        aid = _name(spec.get("id"), f"action #{i + 1} id")
+        where = f"action {aid}"
+        if any(a.id == aid for a in actions):
+            raise LevelError(f"{where}: duplicate action id")
+        actions.append(Action(
+            id=aid,
+            room=_room(rooms, spec.get("room"), where),
+            requires=_expr(spec.get("requires"), where),
+            consumes=_names(spec.get("consumes"), f"{where} consumes"),
+            sets=_names(spec.get("sets"), f"{where} sets"),
+        ))
+
+    level = Level(
+        name=str(data.get("name") or name),
+        start=start, goal=goal, rooms=rooms,
+        exits=tuple(exits), actions=tuple(actions),
+    )
+    _check_names(level)
+    return level
+
+
+def _check_names(level: Level) -> None:
+    items, flags = level.item_kinds, level.flags
+    for n in sorted(items & flags):
+        raise LevelError(f"name {n!r} is used both as an item and as a flag")
+    for n in sorted(items | flags):
+        if n.startswith(RESERVED_PREFIX):
+            raise LevelError(f"name {n!r}: names starting with {RESERVED_PREFIX!r} are reserved")
+    known = items | flags
+
+    def check(where: str, requires: Expr, consumes: tuple[str, ...]) -> None:
+        for n in sorted(requires.names()):
+            if n not in known:
+                raise LevelError(f"{where}: unknown name {n!r} in requires {requires.source!r}")
+        for n in consumes:
+            if n in flags:
+                raise LevelError(f"{where}: cannot consume flag {n!r}")
+            if n not in items:
+                raise LevelError(f"{where}: unknown item {n!r} in consumes")
+
+    check("goal", level.goal.requires, ())
+    for e in level.exits:
+        check(f"exit {e.id}", e.requires, e.consumes)
+    for a in level.actions:
+        check(f"action {a.id}", a.requires, a.consumes)
+
+
+def load_level(path: str | os.PathLike) -> Level:
+    p = Path(path)
+    try:
+        data = yaml.safe_load(p.read_bytes().decode("utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as e:
+        raise LevelError(f"{p}: cannot parse YAML: {e}") from e
+    if not isinstance(data, dict):
+        raise LevelError(f"{p}: top level must be a mapping")
+    return parse_level(data, p.stem)

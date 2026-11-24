@@ -1,0 +1,11 @@
+name: one-key-two-doors
+start: kitchen
+goal: {room: garden}
+rooms:
+  kitchen: {items: [key, key]}
+  cellar: {}
+  garden: {}
+exits:
+  - {from: kitchen, to: cellar, requires: key, consumes: key}
+  - {from: cellar, to: kitchen}
+  - {from: kitchen, to: garden, requires: key, consumes: key}
