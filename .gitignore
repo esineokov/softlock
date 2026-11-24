@@ -5,3 +5,6 @@ __pycache__/
 .superpowers/
 .cache/
 .tmp/
+.cypherlite.lock
+.cypherlite.writer
+wal/
