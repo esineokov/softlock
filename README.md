@@ -432,14 +432,17 @@ Single edits that remove every softlock:
 
 ### Checking every change
 
-`.github/workflows/softlock.yml` runs on every push and pull request: install, `pytest -q`,
+`.github/workflows/softlock.yml` runs on every push and pull request: install,
 `softlock check levels --stores stores --verify-store` (the real levels must be clean and their
-stores fresh), and `softlock check levels-broken --expect levels-broken/expected.yaml` (the
-broken levels must produce exactly the expected findings). A level edit that introduces a
-softlock is designed to fail the run.
+stores fresh), `softlock check levels-broken --expect levels-broken/expected.yaml` (the
+broken levels must produce exactly the expected findings), and `pytest -q`. A level edit that
+introduces a softlock fails the `Check levels` step, with the report in the job log.
 
-So far these four commands have been run only locally, on Windows 11, where they pass. The
-workflow has not yet been run on GitHub Actions.
+The workflow has been run on GitHub Actions (`ubuntu-latest`, Python 3.12, 24 November 2026):
+`main` passes, including opening the committed stores that were built on Windows, and the
+`demo/trap` branch, which moves the only key of `one-key-two-doors` behind a door that eats
+it, fails at `Check levels` with the softlock report shown at the top of this page. The same
+commands also pass locally on Windows 11.
 
 ## Where the data lives
 
