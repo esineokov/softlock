@@ -27,3 +27,4 @@ softlock = ["_empty_json_store/*", "_empty_json_store/.relate/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--basetemp=.tmp/pytest"

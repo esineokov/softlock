@@ -1,0 +1,12 @@
+start: yard
+goal: {room: gate}
+rooms:
+  yard: {}
+  shed: {items: [rope]}
+  well_bottom: {items: [gem]}
+  gate: {}
+exits:
+  - {from: yard, to: shed, both: true}
+  - {from: yard, to: well_bottom}
+  - {from: well_bottom, to: yard, requires: rope}
+  - {from: yard, to: gate, requires: gem}

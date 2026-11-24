@@ -1,0 +1,135 @@
+"""Softlock checks: every conclusion is a read-only Cypher query against the store."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import relate
+
+from softlock.expand import DEFAULT_MAX_STATES, expand
+from softlock.model import Level
+from softlock.store import build_store
+
+Q_LEVEL = "MATCH (l:Level) RETURN l.name AS name, l.complete AS complete"
+
+Q_STATE_COUNT = "MATCH (s:State) RETURN count(s) AS n"
+
+Q_START = "MATCH (s:State {start: true}) RETURN s.id AS id, s.winnable AS winnable, s.goal AS goal"
+
+Q_TRAPS = """\
+MATCH (s:State) WHERE s.winnable IS NULL
+RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags ORDER BY id"""
+
+Q_FATAL_MOVES = """\
+MATCH (a:State)-[m:MOVE]->(b:State)
+WHERE a.winnable = true AND b.winnable IS NULL
+RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS ref,
+       m.consumed AS consumed ORDER BY src, label"""
+
+# What else needed the spent item: joins the state graph with the level graph.
+Q_REASON = """\
+MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
+UNWIND m.consumed AS lost
+MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
+WHERE (x:Exit OR x:Action) AND x.id <> m.ref
+RETURN lost, x.id AS needed_by ORDER BY needed_by"""
+
+Q_DEAD_ROOMS = "MATCH (r:Room) WHERE NOT EXISTS { MATCH (:State)-[:IN]->(r) } RETURN r.name AS name ORDER BY name"
+
+# OPTIONAL MATCH keeps one row (empty list) when the level has no `take` moves at all.
+Q_DEAD_ITEMS = """\
+OPTIONAL MATCH ()-[m:MOVE]->() WHERE m.kind = 'take' WITH collect(DISTINCT m.ref) AS taken
+MATCH (i:Item) WHERE NOT i.id IN taken RETURN i.id AS id ORDER BY id"""
+
+Q_SHORTEST = """\
+MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(g:State {goal: true}))
+RETURN [m IN relationships(p) | m.label] AS steps ORDER BY length(p) LIMIT 1"""
+
+Q_PATH_TO_STATE = """\
+MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(t:State {id: $id}))
+RETURN [m IN relationships(p) | m.label] AS steps"""
+
+
+@dataclass(frozen=True)
+class FatalMove:
+    src: int
+    dst: int
+    label: str
+    ref: str
+    consumed: tuple[str, ...]
+    path: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class Report:
+    level: str
+    verdict: str  # "OK" | "SOFTLOCK" | "UNBEATABLE" | "INCOMPLETE"
+    states: int
+    traps: tuple[int, ...]
+    fatal_moves: tuple[FatalMove, ...]
+    dead_rooms: tuple[str, ...]
+    dead_items: tuple[str, ...]
+    walkthrough: tuple[str, ...] | None
+
+
+def _rows(db: relate.Connection, q: str, **params) -> list:
+    return db.execute(q, params).fetchall()
+
+
+def _steps(db: relate.Connection, q: str, **params) -> tuple[str, ...]:
+    rows = _rows(db, q, **params)
+    return tuple(rows[0]["steps"]) if rows else ()
+
+
+def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
+    rows = _rows(db, Q_REASON, src=src, dst=dst)
+    if rows:
+        return "; ".join(f"{r['lost']} is spent, but {r['needed_by']} still needs it" for r in rows)
+    return f"no way back from {dst_room}"
+
+
+def run_checks(db: relate.Connection) -> Report:
+    """Run all checks on a built store (read-only queries only)."""
+    lvl = db.execute(Q_LEVEL).single()
+    name, complete = lvl["name"], bool(lvl["complete"])
+    states = db.execute(Q_STATE_COUNT).single()["n"]
+    if not complete:
+        # An unfinished graph proves nothing: no traps, no dead-content claims.
+        return Report(name, "INCOMPLETE", states, (), (), (), (), None)
+
+    start = db.execute(Q_START).single()
+    traps = tuple(r["id"] for r in _rows(db, Q_TRAPS))
+    dead_rooms = tuple(r["name"] for r in _rows(db, Q_DEAD_ROOMS))
+    dead_items = tuple(r["id"] for r in _rows(db, Q_DEAD_ITEMS))
+
+    if start["winnable"] is not True:
+        return Report(name, "UNBEATABLE", states, traps, (), dead_rooms, dead_items, None)
+
+    fatal = tuple(
+        FatalMove(
+            src=r["src"], dst=r["dst"], label=r["label"], ref=r["ref"],
+            consumed=tuple(r["consumed"] or ()),
+            path=_steps(db, Q_PATH_TO_STATE, id=r["src"]) if r["src"] != start["id"] else (),
+            reason=_reason(db, r["src"], r["dst"], r["dst_room"]),
+        )
+        for r in _rows(db, Q_FATAL_MOVES)
+    )
+    if traps:
+        return Report(name, "SOFTLOCK", states, traps, fatal, dead_rooms, dead_items, None)
+    walkthrough = () if start["goal"] is True else _steps(db, Q_SHORTEST)
+    return Report(name, "OK", states, (), (), dead_rooms, dead_items, walkthrough)
+
+
+def analyze(
+    level: Level,
+    path: str | os.PathLike = ":memory:",
+    max_states: int = DEFAULT_MAX_STATES,
+) -> Report:
+    graph = expand(level, max_states)
+    db = build_store(level, graph, path, max_states)
+    try:
+        return run_checks(db)
+    finally:
+        db.close()
