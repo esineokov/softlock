@@ -5,9 +5,9 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 GATE = [
-    "pytest -q",
     "softlock check levels --stores stores --verify-store",
     "softlock check levels-broken --expect levels-broken/expected.yaml",
+    "pytest -q",
 ]
 
 
