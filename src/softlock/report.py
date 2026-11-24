@@ -41,8 +41,7 @@ def render(r: Report) -> str:
             "the goal cannot be reached from the start)"
         )
     else:
-        # Expansion stops exactly at the cap, so the state count is the limit.
-        lines.append(f"{r.level}: INCOMPLETE  (state limit {r.states} reached; nothing is guaranteed)")
+        lines.append(f"{r.level}: INCOMPLETE  (state limit {r.max_states} reached; nothing is guaranteed)")
     warnings = [f"Warning: room '{x}' is never reachable" for x in r.dead_rooms]
     warnings += [f"Warning: item '{x}' is never picked up" for x in r.dead_items]
     if warnings:

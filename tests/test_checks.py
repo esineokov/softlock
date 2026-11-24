@@ -70,3 +70,59 @@ def test_run_checks_on_read_only_store(tmp_path):
         assert run_checks(db) == analyze(lv)
     finally:
         db.close()
+
+
+def _lv(data):
+    return parse_level(data, "t")
+
+
+def test_reason_ignores_needers_that_cannot_help_win():
+    lv = _lv({"start": "a", "goal": {"room": "g"},
+              "rooms": {"a": {"items": ["key"]}, "w": {}, "p": {}, "z": {}, "g": {}},
+              "exits": [{"from": "a", "to": "w", "both": True},
+                        {"from": "a", "to": "g"},
+                        {"from": "a", "to": "p", "requires": "key", "consumes": "key"},
+                        {"from": "w", "to": "z", "requires": "key"}]})
+    r = analyze(lv)
+    by = {f.label: f for f in r.fatal_moves}
+    assert by["open a->p"].reason == "no way back from p"
+
+
+def test_reason_not_repeated_for_two_items_of_one_kind():
+    lv = _lv({"start": "a", "goal": {"room": "g"},
+              "rooms": {"a": {"items": ["key", "key"]}, "p": {}, "g": {}},
+              "exits": [{"from": "a", "to": "g", "requires": "key", "consumes": "key"},
+                        {"from": "a", "to": "p", "requires": "key", "consumes": ["key", "key"]}]})
+    r = analyze(lv)
+    f = [f for f in r.fatal_moves if f.label == "open a->p"][0]
+    assert f.consumed == ("key", "key")
+    assert f.reason == "key is spent, but a->g still needs it"
+
+
+def test_reason_joins_several_needers():
+    lv = _lv({"start": "a", "goal": {"room": "g"},
+              "rooms": {"a": {"items": ["key"]}, "h": {}, "p": {}, "g": {}},
+              "exits": [{"from": "a", "to": "g", "requires": "key"},
+                        {"from": "a", "to": "h", "requires": "key"},
+                        {"from": "h", "to": "g"},
+                        {"from": "a", "to": "p", "requires": "key", "consumes": "key"}]})
+    f = [f for f in analyze(lv).fatal_moves if f.label == "open a->p"][0]
+    assert f.reason == ("key is spent, but a->g still needs it; "
+                        "key is spent, but a->h still needs it")
+
+
+def test_render_lines_pinned():
+    lv = _lv({"start": "a", "goal": {"room": "c"},
+              "rooms": {"a": {}, "b": {"items": ["coin"]}, "c": {}}, "exits": []})
+    out = render(analyze(lv)).splitlines()
+    assert out[0] == "t: UNBEATABLE  (1 state; the goal cannot be reached from the start)"
+    assert "Warning: room 'b' is never reachable" in out
+    assert "Warning: item 'b/coin#0' is never picked up" in out
+    ok = render(analyze(load_level("levels/one-key-two-doors.yaml"))).splitlines()
+    assert ok[0] == "one-key-two-doors: OK  (10 states, no softlocks)"
+    assert "Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden" in ok
+
+
+def test_incomplete_limit_comes_from_level_max_states():
+    r = analyze(load_level("levels-broken/one-key-two-doors.yaml"), max_states=4)
+    assert r.max_states == 4 and "state limit 4 reached" in render(r)

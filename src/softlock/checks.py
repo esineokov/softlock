@@ -11,7 +11,7 @@ from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.model import Level
 from softlock.store import build_store
 
-Q_LEVEL = "MATCH (l:Level) RETURN l.name AS name, l.complete AS complete"
+Q_LEVEL = "MATCH (l:Level) RETURN l.name AS name, l.complete AS complete, l.max_states AS max_states"
 
 Q_STATE_COUNT = "MATCH (s:State) RETURN count(s) AS n"
 
@@ -27,13 +27,16 @@ WHERE a.winnable = true AND b.winnable IS NULL
 RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.label AS label, m.ref AS ref,
        m.consumed AS consumed ORDER BY src, label"""
 
-# What else needed the spent item: joins the state graph with the level graph.
+# What else needed the spent item and is used on a winning path: joins the state graph
+# with the level graph.
 Q_REASON = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 UNWIND m.consumed AS lost
+WITH DISTINCT m, lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
 WHERE (x:Exit OR x:Action) AND x.id <> m.ref
-RETURN lost, x.id AS needed_by ORDER BY needed_by"""
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
+RETURN DISTINCT lost, x.id AS needed_by ORDER BY needed_by"""
 
 Q_DEAD_ROOMS = "MATCH (r:Room) WHERE NOT EXISTS { MATCH (:State)-[:IN]->(r) } RETURN r.name AS name ORDER BY name"
 
@@ -72,15 +75,18 @@ class Report:
     dead_rooms: tuple[str, ...]
     dead_items: tuple[str, ...]
     walkthrough: tuple[str, ...] | None
+    max_states: int = 0
 
 
 def _rows(db: relate.Connection, q: str, **params) -> list:
     return db.execute(q, params).fetchall()
 
 
-def _steps(db: relate.Connection, q: str, **params) -> tuple[str, ...]:
+def _steps(db: relate.Connection, q: str, name: str, **params) -> tuple[str, ...]:
     rows = _rows(db, q, **params)
-    return tuple(rows[0]["steps"]) if rows else ()
+    if not rows:
+        raise RuntimeError(f"{name} returned no path where one must exist; store is inconsistent")
+    return tuple(rows[0]["steps"])
 
 
 def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
@@ -93,11 +99,11 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str) -> str:
 def run_checks(db: relate.Connection) -> Report:
     """Run all checks on a built store (read-only queries only)."""
     lvl = db.execute(Q_LEVEL).single()
-    name, complete = lvl["name"], bool(lvl["complete"])
+    name, complete, cap = lvl["name"], bool(lvl["complete"]), lvl["max_states"]
     states = db.execute(Q_STATE_COUNT).single()["n"]
     if not complete:
         # An unfinished graph proves nothing: no traps, no dead-content claims.
-        return Report(name, "INCOMPLETE", states, (), (), (), (), None)
+        return Report(name, "INCOMPLETE", states, (), (), (), (), None, cap)
 
     start = db.execute(Q_START).single()
     traps = tuple(r["id"] for r in _rows(db, Q_TRAPS))
@@ -105,21 +111,21 @@ def run_checks(db: relate.Connection) -> Report:
     dead_items = tuple(r["id"] for r in _rows(db, Q_DEAD_ITEMS))
 
     if start["winnable"] is not True:
-        return Report(name, "UNBEATABLE", states, traps, (), dead_rooms, dead_items, None)
+        return Report(name, "UNBEATABLE", states, traps, (), dead_rooms, dead_items, None, cap)
 
     fatal = tuple(
         FatalMove(
             src=r["src"], dst=r["dst"], label=r["label"], ref=r["ref"],
             consumed=tuple(r["consumed"] or ()),
-            path=_steps(db, Q_PATH_TO_STATE, id=r["src"]) if r["src"] != start["id"] else (),
+            path=_steps(db, Q_PATH_TO_STATE, "Q_PATH_TO_STATE", id=r["src"]) if r["src"] != start["id"] else (),
             reason=_reason(db, r["src"], r["dst"], r["dst_room"]),
         )
         for r in _rows(db, Q_FATAL_MOVES)
     )
     if traps:
-        return Report(name, "SOFTLOCK", states, traps, fatal, dead_rooms, dead_items, None)
-    walkthrough = () if start["goal"] is True else _steps(db, Q_SHORTEST)
-    return Report(name, "OK", states, (), (), dead_rooms, dead_items, walkthrough)
+        return Report(name, "SOFTLOCK", states, traps, fatal, dead_rooms, dead_items, None, cap)
+    walkthrough = () if start["goal"] is True else _steps(db, Q_SHORTEST, "Q_SHORTEST")
+    return Report(name, "OK", states, (), (), dead_rooms, dead_items, walkthrough, cap)
 
 
 def analyze(
