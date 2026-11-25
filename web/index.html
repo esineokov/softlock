@@ -79,6 +79,15 @@
     var m = document.createElement('script');
     m.type = 'module';
     m.src = './app.js';
+    m.onerror = function () {
+      var e = document.getElementById('error');
+      e.textContent = 'Error: cannot load ./app.js';
+      e.hidden = false;
+      var s = document.getElementById('status');
+      s.textContent = 'Not loaded.';
+      s.setAttribute('data-kind', 'error');
+      document.querySelector('main').setAttribute('aria-busy', 'false');
+    };
     document.body.appendChild(m);
   }
 </script>

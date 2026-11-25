@@ -2,10 +2,24 @@
 // play it with the mouse. Every fact shown (rooms, exits, the current state, the moves) is a
 // row of a named Cypher query run through the engine; this file only fetches files, calls
 // queries, keeps the session and builds the DOM. Level data goes into the DOM as text only.
-import init, { RelateDb } from './vendor/relate-wasm/relate.js';
-import { createEngine } from './engine.js';
-import { QUERIES } from './queries.js';
-import { applyMove, mapGeometry, moveBadge, newGame, restart, statusLine, undo } from './game.js';
+//
+// The other modules are imported dynamically in start(): a failed static import (a missing
+// or broken file) would stop this module before it runs, leaving no message on the page.
+let QUERIES, applyMove, mapGeometry, moveBadge, newGame, restart, statusLine, undo;
+
+async function loadModules() {
+  const files = ['./vendor/relate-wasm/relate.js', './engine.js', './queries.js', './game.js'];
+  let mods;
+  try {
+    mods = await Promise.all(files.map((f) => import(f)));
+  } catch (e) {
+    throw new Error(`cannot load the page's scripts (${files.join(', ')}): ${e.message}`);
+  }
+  const [relate, engine, queries, game] = mods;
+  ({ QUERIES } = queries);
+  ({ applyMove, mapGeometry, moveBadge, newGame, restart, statusLine, undo } = game);
+  return { init: relate.default, RelateDb: relate.RelateDb, createEngine: engine.createEngine };
+}
 
 const WASM = './vendor/relate-wasm/relate_bg.wasm';
 const INDEX = './data/index.json';
@@ -314,6 +328,7 @@ async function start() {
   app.busy = true;
   syncControls();
   try {
+    const { init, RelateDb, createEngine } = await loadModules();
     let engine;
     try {
       engine = await createEngine(init, RelateDb, WASM);

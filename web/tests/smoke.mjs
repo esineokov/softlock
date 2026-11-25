@@ -3,7 +3,7 @@
 // protocol and plays the first level. Not part of `node --test`: it needs a real browser.
 // Exit codes: 0 ok, 1 an assertion failed, 3 no browser found.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser, killTree, launch, sleep } from './cdp.mjs';
@@ -22,10 +22,10 @@ function check(ok, what) {
   if (!ok) throw new Failure(what);
 }
 
-function startServer() {
+function startServer(port = PORT, dir = null) {
   const exe = join(ROOT, '.venv', 'Scripts', 'softlock.exe');
   const [cmd, args] = existsSync(exe) ? [exe, []] : ['softlock', []];
-  const proc = spawn(cmd, [...args, 'serve', '--port', String(PORT)], {
+  const proc = spawn(cmd, [...args, 'serve', '--port', String(port), ...(dir ? ['--dir', dir] : [])], {
     cwd: ROOT,
     env: { ...process.env, DO_NOT_TRACK: '1', RELATE_TELEMETRY: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -53,6 +53,8 @@ async function main() {
     return 3;
   }
   const server = startServer();
+  let bare = null;
+  const bareDir = join(ROOT, '.tmp', 'smoke-site-without-vendor');
   let page = null;
   try {
     await server.ready;
@@ -169,6 +171,31 @@ async function main() {
     await sleep(100);
     check(problems.length === 0, `no console errors or failed requests:\n  ${problems.join('\n  ')}`);
 
+    // 7. a site without vendor/ (the Relate glue cannot be imported) says so in #error
+    rmSync(bareDir, { recursive: true, force: true });
+    cpSync(join(ROOT, 'web'), bareDir, {
+      recursive: true, filter: (src) => !/[\\/]web[\\/](vendor|tests)([\\/]|$)/.test(src),
+    });
+    check(!existsSync(join(bareDir, 'vendor')) && existsSync(join(bareDir, 'app.js')), 'copied web/ without vendor/');
+    bare = startServer(PORT + 1, bareDir);
+    await bare.ready;
+    await page.send('Page.navigate', { url: `http://127.0.0.1:${PORT + 1}/` });
+    await sleep(300);
+    const settled = await ev(`(async () => {
+      for (let i = 0; i < 200 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 25));
+      if (!window.softlockReady) return 'softlockReady never appeared';
+      const r = await Promise.race([
+        window.softlockReady.then(() => 'resolved', () => 'rejected'),
+        new Promise((r) => setTimeout(() => r('pending after 10 s'), 10000)),
+      ]);
+      return r;
+    })()`);
+    check(settled === 'rejected', `without vendor/ softlockReady rejects (got '${settled}')`);
+    const bareError = await text('#error');
+    check(bareError.includes('cannot load') && await ev(`!document.querySelector('#error').hidden`),
+      `without vendor/ #error says what failed (got '${bareError}')`);
+    check(await ev(`document.querySelector('main').getAttribute('aria-busy') === 'false'`), 'without vendor/ the page is not busy');
+
     const version = page.product.split('/')[1] ?? page.product;
     console.log(`smoke: ok (${browser.name} ${version})`);
     return 0;
@@ -178,6 +205,8 @@ async function main() {
   } finally {
     if (page) await page.close();
     killTree(server.proc);
+    if (bare) killTree(bare.proc);
+    rmSync(bareDir, { recursive: true, force: true });
   }
 }
 
