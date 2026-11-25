@@ -41,6 +41,12 @@ one-key-two-doors: OK  (10 states, no softlocks)
 Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
 ```
 
+The same Cypher also runs in the browser, through Relate's WebAssembly build: `softlock serve`
+starts a local page where you play the level, press `Check level` and get the same verdict and
+fatal move, with every query it ran listed on the page ([details](#play-it-in-the-browser)).
+
+![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
+
 ## Use case
 
 A softlock is a state the player can reach but cannot win from, and the game does not say so:
@@ -337,11 +343,8 @@ You play a level with the mouse (click a move, `Undo`, `Restart`; pick a level a
 "with the trap" or "fixed"), press `Check level` to get the verdict with the trap rooms in red and
 the fatal move with its reason (`Play it` replays the way into the trap), or `Show walkthrough`
 for a way to win. The list "Queries run by Relate in this tab" shows every Cypher query that
-produced what is on screen, with its text.
-
-![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
-
-Live page: <not published yet>
+produced what is on screen, with its text. The screenshot near the top of this README shows
+the page after `Play it` on `one-key-two-doors`.
 
 ### Walkthroughs and explanations
 
@@ -592,7 +595,12 @@ Read this with its limits:
 
 - The page loads levels of up to 2,000 states (`WEB_MAX_STATES`); `softlock web` refuses larger
   or `INCOMPLETE` levels. It is a static page and must be served over http (`softlock serve`, or
-  any static server). Opening `index.html` from disk was not tried and is not supported.
+  any static server). Opened from disk (`file://`), it only shows
+  `This page must be served over http. Run: softlock serve` (checked in Chrome and Edge).
+- Unlike the command line (`MAX_EXPLAINED`), the page explains every fatal move, with two or
+  three queries each, and has no cap, so a heavily broken level near the 2,000-state limit could
+  make the tab unresponsive during `Check level`; the shipped demo levels have at most 6 fatal
+  moves.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
   25 November 2026): Chrome and Edge only. The other browsers were not tested here.
 

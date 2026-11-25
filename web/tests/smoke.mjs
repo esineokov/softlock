@@ -195,6 +195,7 @@ async function main() {
     if (shots) mkdirSync(shots, { recursive: true });
     const shoot = async (name, sizes) => {
       if (!shots) return;
+      await ev(`document.activeElement?.blur()`); // no focus ring in the pictures
       for (const scheme of ['light', 'dark']) {
         await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
         for (const [w, h] of sizes) {
