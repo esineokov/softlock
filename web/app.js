@@ -5,7 +5,8 @@
 //
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
-let QUERIES, applyMove, mapGeometry, moveBadge, newGame, restart, statusLine, undo;
+let QUERIES, applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, mapGeometry, moveBadge, newGame, restart,
+  statusLine, undo, verdictLine, walkthroughText, warningLines;
 
 async function loadModules() {
   const files = ['./vendor/relate-wasm/relate.js', './engine.js', './queries.js', './game.js'];
@@ -17,7 +18,10 @@ async function loadModules() {
   }
   const [relate, engine, queries, game] = mods;
   ({ QUERIES } = queries);
-  ({ applyMove, mapGeometry, moveBadge, newGame, restart, statusLine, undo } = game);
+  ({
+    applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, mapGeometry, moveBadge, newGame, restart, statusLine,
+    undo, verdictLine, walkthroughText, warningLines,
+  } = game);
   return { init: relate.default, RelateDb: relate.RelateDb, createEngine: engine.createEngine };
 }
 
@@ -26,6 +30,7 @@ const INDEX = './data/index.json';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NONE = '—';
 const MIN_MAP_SCALE = 0.75;
+const REPLAY_STEP_MS = 350; // pause between the moves of "Play it", so the replay can be followed
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -43,6 +48,9 @@ const ui = {
   restart: $('restart'),
   check: $('check'),
   walkthrough: $('walkthrough'),
+  verdict: $('verdict'),
+  findings: $('findings'),
+  walk: $('walk'),
   log: $('log'),
   logCount: $('log-count'),
   logLines: $('log-lines'),
@@ -57,7 +65,11 @@ const app = {
   game: null,
   state: null,
   moves: [],
-  checked: false, // Task 5 sets this after "Check level"
+  checked: false, // set by "Check level": the states carry `winnable` from then on
+  report: null, // Engine.check() of the loaded level
+  walkShown: false,
+  items: [], // Q_WEB_ITEMS rows: the items lying in rooms at the start
+  rooms: new Map(), // room name -> {g, title, goal, box} of the drawn map
   busy: false,
   view: 0, // bumped on every redraw of the move buttons; older buttons are ignored
   logRef: null, // the engine.log array the log list was drawn from
@@ -81,6 +93,7 @@ function svg(tag, attrs = {}, text) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- formatting of plain data ----
 
@@ -105,13 +118,12 @@ function shortItems(items) {
 
 // ---- rendering ----
 
-// picture: {rooms: [{name, items}], exits: [{id, src, dst, requires}], goals: [name], inventory: [name]}
+// picture: {rooms: [name], exits: [{id, src, dst, requires, passage}], goals: [name], inventory: [name]}
 function renderMap(target, layout, picture) {
-  const missing = picture.rooms.map((r) => r.name).filter((n) => !Object.hasOwn(layout, n));
+  const missing = picture.rooms.filter((n) => !Object.hasOwn(layout, n));
   if (missing.length) throw new Error(`the level file has no map position for room ${missing.join(', ')}`);
   const geo = mapGeometry(layout, picture.exits);
   const goals = new Set(picture.goals);
-  const items = new Map(picture.rooms.map((r) => [r.name, r.items ?? []]));
   const gate = new Map(picture.exits.map((e) => [e.id, gateText(e.requires)]));
 
   target.replaceChildren();
@@ -126,33 +138,62 @@ function renderMap(target, layout, picture) {
   const labels = svg('g', { class: 'labels' });
   for (const e of geo.edges) {
     const path = svg('path', { class: 'exit', d: e.d });
-    path.append(svg('title', {}, `exit ${e.id}`));
+    path.append(svg('title', {}, e.both ? `passage ${e.id}, both ways` : `exit ${e.id}`));
     edges.append(path, svg('polygon', { class: 'head', points: e.head }));
-    const text = gate.get(e.id);
+    if (e.tail) edges.append(svg('polygon', { class: 'head', points: e.tail }));
+    // the two directions of a passage normally need the same; say it once
+    const text = [...new Set(e.ids.map((id) => gate.get(id)).filter(Boolean))].join(' / ');
     if (text) labels.append(svg('text', { class: 'lbl', x: e.label.x.toFixed(1), y: e.label.y.toFixed(1) }, text));
   }
   const rooms = svg('g', { class: 'rooms' });
+  app.rooms = new Map();
   for (const r of geo.rooms) {
     const isGoal = goals.has(r.name);
     const g = svg('g', { class: isGoal ? 'room goal' : 'room' });
     g.dataset.room = r.name;
-    const list = items.get(r.name) ?? [];
-    g.append(svg('title', {}, `room ${r.name}${isGoal ? ' (goal)' : ''}: ${list.length ? `items at the start: ${list.join(', ')}` : 'no items at the start'}`));
+    const title = svg('title');
+    g.append(title);
     g.append(svg('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 6 }));
     g.append(svg('text', { class: 'name', x: r.x + r.w / 2, y: r.y + 22 }, isGoal ? `${r.name} ★` : r.name));
-    if (list.length) g.append(svg('text', { class: 'items', x: r.x + r.w / 2, y: r.y + 40 }, shortItems(list)));
     rooms.append(g);
+    app.rooms.set(r.name, { g, title, goal: isGoal, box: r });
   }
   target.append(edges, rooms, labels);
 
-  const note = ['★ goal', 'thick border: where you are', 'arrow labels: what an exit needs', 'grey text: items at the start'];
+  const note = ['★ goal', 'thick border: where you are', 'arrow labels: what an exit needs',
+    'two arrowheads: a passage both ways', 'grey text: items still lying there', 'red room: a trap (after Check level)'];
   if (picture.inventory.length) note.push(`start inventory: ${picture.inventory.join(', ')}`);
   ui.mapNote.textContent = note.join(' · ');
 }
 
-function markCurrentRoom(target, room) {
-  for (const g of target.querySelectorAll('g.room')) g.classList.toggle('current', g.dataset.room === room);
-  target.setAttribute('aria-label', `Room map. You are in ${room}.`);
+// Puts the session on the drawn map: where the player is, which items still lie where (the
+// player's own take moves removed the rest) and, after a check, which rooms are traps.
+function renderRooms(target, state) {
+  const left = new Map();
+  for (const item of itemsLeft(app.items, app.game)) {
+    if (!left.has(item.room)) left.set(item.room, []);
+    left.get(item.room).push(item.name);
+  }
+  const traps = new Set(app.report?.trapRooms ?? []);
+  for (const [name, room] of app.rooms) {
+    const list = left.get(name) ?? [];
+    const isTrap = traps.has(name);
+    room.g.classList.toggle('current', name === state.room);
+    room.g.classList.toggle('trap', isTrap);
+    room.title.textContent = `room ${name}${room.goal ? ' (goal)' : ''}: ` +
+      `${list.length ? `items here: ${list.join(', ')}` : 'no items here'}${isTrap ? ' (trap)' : ''}`;
+    let text = room.g.querySelector('text.items');
+    if (list.length === 0) {
+      text?.remove();
+    } else {
+      if (!text) {
+        text = svg('text', { class: 'items', x: room.box.x + room.box.w / 2, y: room.box.y + 40 });
+        room.g.append(text);
+      }
+      text.textContent = shortItems(list);
+    }
+  }
+  target.setAttribute('aria-label', `Room map. You are in ${state.room}.`);
 }
 
 function renderMoves(container, moves, state, checked, onPick) {
@@ -168,7 +209,7 @@ function renderMoves(container, moves, state, checked, onPick) {
     b.disabled = app.busy;
     b.append(el('span', move.label, 'label'));
     const badge = moveBadge(state, move, checked);
-    if (badge) b.append(el('span', badge, 'badge'));
+    if (badge) b.append(el('span', `⚠ ${badge}`, 'badge'));
     b.addEventListener('click', (ev) => {
       // a stale button (from before the last redraw) or the second click of a double click
       if (view !== app.view || ev.detail > 1) return;
@@ -204,9 +245,46 @@ function renderPlay() {
   const status = statusLine(state, moves, game, app.checked);
   ui.status.textContent = status.text;
   ui.status.dataset.kind = status.kind;
-  markCurrentRoom(ui.map, state.room);
+  renderRooms(ui.map, state);
   renderMoves(ui.moves, moves, state, app.checked, (move) => act(() => show(applyMove(app.game, move))));
   renderLog();
+}
+
+// The verdict, the fatal moves (each with "Play it") and the warnings of app.report, and the
+// walkthrough once asked for. Empty when the loaded level has not been checked.
+function renderReport() {
+  const report = app.report;
+  ui.verdict.replaceChildren();
+  ui.findings.replaceChildren();
+  ui.walk.replaceChildren();
+  if (!report) {
+    delete ui.verdict.dataset.kind;
+    return;
+  }
+  ui.verdict.textContent = verdictLine(report);
+  ui.verdict.dataset.kind = report.verdict === 'OK' ? 'ok' : 'bad';
+  for (const { move, count } of fatalGroups(report)) {
+    const box = el('div', undefined, 'fatal');
+    const [head, ...rest] = fatalText(move);
+    box.append(el('p', head + fatalNote(count), 'fatal-head'));
+    for (const line of rest) box.append(el('p', line.trim(), 'fatal-line'));
+    const play = el('button', 'Play it', 'play');
+    play.type = 'button';
+    play.setAttribute('aria-label', `Play it: replay the way into the trap through ${move.label}`);
+    play.addEventListener('click', () => act(() => replay(move)));
+    box.append(play);
+    ui.findings.append(box);
+  }
+  for (const line of warningLines(report)) ui.findings.append(el('p', line, 'warning'));
+  if (app.walkShown) {
+    const { heading, steps } = walkthroughText(report);
+    ui.walk.append(el('h3', heading));
+    if (steps.length) {
+      const list = el('ol');
+      for (const step of steps) list.append(el('li', step));
+      ui.walk.append(list);
+    }
+  }
 }
 
 function clearPlay(message) {
@@ -237,8 +315,10 @@ function syncControls() {
   ui.undo.disabled = !moved;
   ui.restart.disabled = !moved;
   for (const b of ui.moves.querySelectorAll('button')) b.disabled = !ready;
-  ui.check.disabled = true; // Task 5
-  ui.walkthrough.disabled = true; // Task 5
+  ui.check.disabled = !ready || app.checked;
+  ui.check.textContent = app.checked ? 'Checked' : 'Check level';
+  ui.walkthrough.disabled = !ready || app.walkShown;
+  for (const b of ui.findings.querySelectorAll('button')) b.disabled = !ready;
   ui.main.setAttribute('aria-busy', String(app.busy));
 }
 
@@ -281,6 +361,25 @@ function show(game) {
   renderPlay();
 }
 
+// Runs Engine.check() once per loaded level; the states read after it carry `winnable`.
+function runCheck() {
+  if (app.report) return;
+  app.report = app.engine.check();
+  app.checked = true;
+}
+
+// "Play it": restarts and replays the way to a fatal move and the move itself, one move at a
+// time, matching each label against the moves Relate offers from the state reached so far.
+async function replay(f) {
+  show(restart(app.game));
+  for (const label of [...(f.path ?? []), f.label]) {
+    await sleep(REPLAY_STEP_MS);
+    const move = app.moves.find((m) => m.label === label);
+    if (!move) throw new Error(`cannot replay ${f.label}: there is no move '${label}' from here`);
+    show(applyMove(app.game, move));
+  }
+}
+
 async function fetchJson(url) {
   let res;
   try {
@@ -305,10 +404,15 @@ async function loadLevel(entry, version) {
   app.entry = entry;
   app.version = version;
   app.checked = false;
+  app.report = null;
+  app.walkShown = false;
+  app.items = [];
+  renderReport();
   try {
+    app.items = app.engine.rows('Q_WEB_ITEMS');
     const picture = {
-      rooms: app.engine.rows('Q_PIC_ROOMS'),
-      exits: app.engine.rows('Q_PIC_EXITS'),
+      rooms: app.engine.rows('Q_PIC_ROOMS').map((r) => r.name),
+      exits: app.engine.rows('Q_WEB_EXITS'),
       goals: app.engine.rows('Q_PIC_GOAL').map((r) => r.room),
       inventory: app.engine.rows('Q_PIC_INVENTORY')[0]?.inventory ?? [],
     };
@@ -367,6 +471,18 @@ ui.version.addEventListener('change', (ev) => {
 });
 ui.undo.addEventListener('click', () => act(() => show(undo(app.game))));
 ui.restart.addEventListener('click', () => act(() => show(restart(app.game))));
+ui.check.addEventListener('click', () => act(() => {
+  runCheck();
+  renderReport();
+  show(app.game); // re-read the state and moves: they now say what is a trap
+}));
+ui.walkthrough.addEventListener('click', () => act(() => {
+  const fresh = !app.checked;
+  runCheck();
+  app.walkShown = true;
+  renderReport();
+  if (fresh) show(app.game);
+}));
 
 if (location.protocol !== 'file:') {
   window.softlockReady = start();

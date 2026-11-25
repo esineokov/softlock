@@ -81,7 +81,7 @@ async function main() {
 
     const ev = page.evaluate;
     const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
-    const buttons = () => ev(`[...document.querySelectorAll('#moves button')].map((b) => b.textContent.trim())`);
+    const buttons = () => ev(`[...document.querySelectorAll('#moves button .label')].map((b) => b.textContent.trim())`);
     const idle = () => ev(`(async () => {
       for (let i = 0; i < 200 && document.querySelector('main').getAttribute('aria-busy') === 'true'; i++)
         await new Promise((r) => setTimeout(r, 25));
@@ -89,7 +89,7 @@ async function main() {
     })()`);
     const click = async (label) => {
       const found = await ev(`(() => {
-        const b = [...document.querySelectorAll('#moves button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)});
+        const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent.trim() === ${JSON.stringify(label)});
         if (!b) return false;
         b.click();
         return true;
@@ -149,23 +149,105 @@ async function main() {
     check(after === startLog && after < before, `log restarted (${before} before, ${after} after, ${startLog} at start)`);
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
-    // optional screenshots of the largest level
+    // Check level, highlights, walkthrough and the fatal-move replay
     const shots = option('--shots');
-    if (shots) {
-      mkdirSync(shots, { recursive: true });
-      await ev(`(() => { const s = document.querySelector('#level'); s.value = s.options[s.options.length - 1].value;
-        s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await sleep(50);
-      check(await idle(), 'the page loads the last level');
+    if (shots) mkdirSync(shots, { recursive: true });
+    const shoot = async (name, sizes) => {
+      if (!shots) return;
       for (const scheme of ['light', 'dark']) {
         await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-        for (const [w, h] of [[1280, 720], [390, 844]]) {
-          const size = await page.screenshot(join(shots, `manor-${w}-${scheme}.png`), w, h);
+        for (const [w, h] of sizes) {
+          const size = await page.screenshot(join(shots, `${name}-${w}-${scheme}.png`), w, h);
           check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
-          console.log(`shot ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
+          console.log(`shot ${name} ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
         }
       }
-    }
+      await page.send('Emulation.setEmulatedMedia', { features: [] });
+      await page.send('Emulation.clearDeviceMetricsOverride');
+    };
+    const pickVersion = async (v) => {
+      await ev(`(() => { const r = document.querySelector('#version input[value=${v}]'); r.checked = true;
+        r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(50);
+      check(await idle(), `the page finishes loading the ${v} version`);
+    };
+    const press = async (sel) => {
+      check(await ev(`!document.querySelector(${JSON.stringify(sel)}).disabled`), `${sel} is enabled`);
+      await ev(`document.querySelector(${JSON.stringify(sel)}).click()`);
+      await sleep(20);
+      check(await idle(), `the page finishes ${sel}`);
+    };
+    const trapRooms = () => ev(`[...document.querySelectorAll('#map g.room.trap')].map((g) => g.dataset.room)`);
+    const badgeOf = (label) => ev(`(() => {
+      const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)});
+      return b ? (b.querySelector('.badge')?.textContent ?? '') : null;
+    })()`);
+    const STUCK = 'You are stuck: the goal cannot be reached from here.';
+
+    await pickVersion('broken');
+    // check 1: verdict, findings, trap room
+    await press('#check');
+    check(await text('#verdict') === 'SOFTLOCK — 2 trap states, 1 fatal move', `verdict (got '${await text('#verdict')}')`);
+    const findings = await text('#findings');
+    check(findings.includes('Fatal move: open kitchen->cellar'), `findings name the fatal move (got '${findings}')`);
+    check(findings.includes('why: key is spent, but kitchen->garden still needs it'), `findings say why (got '${findings}')`);
+    check(JSON.stringify(await trapRooms()) === '["cellar"]', `only cellar is a trap room (got ${JSON.stringify(await trapRooms())})`);
+    check(await ev(`document.querySelector('#map g.room[data-room=cellar] title').textContent.endsWith(' (trap)')`),
+      'the cellar title ends with (trap)');
+    check(await ev(`document.querySelector('#check').disabled && document.querySelector('#check').textContent === 'Checked'`),
+      '#check reads Checked and is disabled');
+    // check 2: the fatal badge
+    await click('take key in kitchen');
+    check((await badgeOf('open kitchen->cellar')).includes('leads into a trap'), `the fatal move has the badge (got '${await badgeOf('open kitchen->cellar')}')`);
+    check(await badgeOf('open kitchen->garden') === '', `the good move has no badge (got '${await badgeOf('open kitchen->garden')}')`);
+    check(await ev(`!document.querySelector('#map g.room[data-room=kitchen] .items')`), 'the taken key is gone from the kitchen');
+    // check 3: into the trap and back
+    await click('open kitchen->cellar');
+    check(await text('#status') === STUCK, `stuck status (got '${await text('#status')}')`);
+    await press('#undo');
+    check(await text('#status') === 'Moves: 1', `status 'Moves: 1' after undo (got '${await text('#status')}')`);
+    check((await badgeOf('open kitchen->cellar')).includes('leads into a trap'), 'the badge is back after undo');
+    await press('#undo');
+    check(await ev(`document.querySelector('#map g.room[data-room=kitchen] .items')?.textContent`) === 'key',
+      'undo puts the key back in the kitchen');
+    // check 4: Play it
+    await press('#findings button.play');
+    check(await text('#status') === STUCK, `Play it ends stuck (got '${await text('#status')}')`);
+    check(await ev(`document.querySelector('#status').dataset.kind`) === 'stuck', 'status kind is stuck');
+    check(await ev(`document.querySelector('#undo').disabled === false`), 'undo is enabled after Play it');
+    await press('#undo');
+    check(await text('#status') === 'Moves: 1', `Play it made 2 moves (got '${await text('#status')}' after one undo)`);
+    await click('open kitchen->cellar');
+    // check 5: walkthrough
+    await press('#walkthrough');
+    const steps = await ev(`[...document.querySelectorAll('#walk li')].map((li) => li.textContent)`);
+    check(JSON.stringify(steps) === JSON.stringify(['take key in kitchen', 'open kitchen->garden']), `walkthrough steps (got ${JSON.stringify(steps)})`);
+    check(await text('#walk h3') === 'One way to win (2 moves)', `walkthrough heading (got '${await text('#walk h3')}')`);
+    await shoot('okd-playit', [[1280, 720]]);
+    // check 6: another version clears everything
+    await pickVersion('fixed');
+    check(await text('#verdict') === '' && await text('#findings') === '' && await text('#walk') === '',
+      'verdict, findings and walkthrough are empty after switching');
+    check((await trapRooms()).length === 0, 'no trap room after switching');
+    check(await ev(`!document.querySelector('#check').disabled && document.querySelector('#check').textContent === 'Check level'`),
+      '#check is enabled again');
+    await press('#check');
+    check(await text('#verdict') === 'OK — no reachable state is a dead end', `fixed verdict (got '${await text('#verdict')}')`);
+    // check 7: the manor
+    await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
+      s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(50);
+    check(await idle(), 'the page loads the manor');
+    check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the manor opens broken');
+    check(await ev(`document.querySelectorAll('#map .exit').length`) === 13, 'the manor map draws 13 lines (5 passages merged)');
+    await press('#check');
+    const manor = await text('#verdict');
+    check(manor.startsWith('SOFTLOCK — 35 trap states'), `manor verdict (got '${manor}')`);
+    const manorFindings = await text('#findings');
+    check(manorFindings.includes('Fatal move: open hall->cellar'), `manor findings name open hall->cellar (got '${manorFindings}')`);
+    check(manorFindings.includes('(fatal in 6 different situations; the shortest is shown)'), 'manor findings carry the count note');
+    await shoot('manor-checked', [[1280, 720], [390, 844]]);
+    check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
     // 6. nothing went wrong on the way
     await sleep(100);

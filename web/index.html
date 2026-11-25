@@ -46,17 +46,17 @@
       <button type="button" id="undo" disabled>Undo</button>
       <button type="button" id="restart" disabled>Restart</button>
     </div>
+    <section class="checks" aria-label="Check the level">
+      <div class="row">
+        <button type="button" id="check" class="primary" disabled>Check level</button>
+        <button type="button" id="walkthrough" disabled>Show walkthrough</button>
+      </div>
+      <p id="verdict" aria-live="polite"></p>
+      <div id="findings"></div>
+      <div id="walk"></div>
+    </section>
   </section>
 </main>
-
-<section class="checks" aria-label="Check the level">
-  <div class="row">
-    <button type="button" id="check" class="primary" disabled>Check level</button>
-    <button type="button" id="walkthrough" disabled>Show walkthrough</button>
-  </div>
-  <p id="verdict"></p>
-  <div id="findings"></div>
-</section>
 
 <details id="log">
   <summary>Queries run by Relate in this tab (<span id="log-count">0</span>)</summary>
