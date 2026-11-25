@@ -31,7 +31,23 @@ Tarball `relate-relate-wasm-1.2.0.tgz`: 2,579,158 bytes, npm shasum
 `relate.js` imports the `snippets/…/opfs.js` file (wasm-bindgen glue for OPFS storage) at load
 time, so it is vendored too even though the page only uses the in-memory database.
 
-The tarball contains no LICENSE file; the licence is stated only by the `license` field of
-`package.json` and by the "License: Apache-2.0" section of the package's own README (not
-vendored). Files of the package that are not vendored: `README.md`, `relate.d.ts`,
+The tarball contains no LICENSE file and no third-party notices; the licence is stated only by
+the `license` field of `package.json` and by the "License: Apache-2.0" section of the package's
+own README (not vendored). Files of the package that are not vendored: `README.md`, `relate.d.ts`,
 `relate_bg.wasm.d.ts`, `opfs.js`, `opfs.d.ts`, `trap.js`, `trap.d.ts`.
+
+## Licence files (not from the tarball)
+
+`LICENSE` and `THIRDPARTY-NOTICES.md` in this folder are not part of the npm tarball. They were
+downloaded unchanged on 2026-11-25 from the source repository named by the `repository` field of
+`package.json` (`https://github.com/relatedb/relate`), at its tag `v1.2.0` (commit
+`e0ea5364737f4b005190d13f59802eac311422bb`):
+
+| File | Source URL | Bytes | SHA-256 |
+|---|---|---|---|
+| `LICENSE` | `https://raw.githubusercontent.com/relatedb/relate/v1.2.0/LICENSE` | 11,348 | `ac87d12e27d69f09130a7b4178e48e995ab131e4b476aa188e58ffac7ed7fab3` |
+| `THIRDPARTY-NOTICES.md` | `https://raw.githubusercontent.com/relatedb/relate/v1.2.0/THIRDPARTY-NOTICES.md` | 49,777 | `d81c94a78eeb4b2bba3052cb3740bdd2f234b377f8063ad4ae59816af1718172` |
+
+`LICENSE` is the Apache License 2.0 with the line "Copyright 2026 The Relate Authors".
+`THIRDPARTY-NOTICES.md` says it lists the third-party Rust crates included in Relate's binary
+releases, the WASM bundle among them, with their licence texts.
