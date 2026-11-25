@@ -4,3 +4,4 @@ stores/**/graph.json diff=json
 web/data/** -text
 web/queries.js -text
 web/vendor/** -text
+*.wasm binary

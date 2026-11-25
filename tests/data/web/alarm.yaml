@@ -1,0 +1,10 @@
+name: alarm
+start: hall
+goal: {room: out}
+rooms:
+  hall: {}
+  out: {}
+exits:
+  - {from: hall, to: out, requires: "not alarm"}
+actions:
+  - {id: trip_alarm, room: hall, sets: alarm}

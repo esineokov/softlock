@@ -1,0 +1,54 @@
+"""The browser engine (web/engine.js on Relate WASM) must give the same answers as Python."""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from softlock.checks import analyze
+from softlock.model import load_level
+from softlock.web import export_graph
+
+ROOT = Path(__file__).resolve().parent.parent
+NODE = shutil.which("node")
+REQUIRED = os.environ.get("SOFTLOCK_REQUIRE_NODE") == "1"
+ALARM = ROOT / "tests" / "data" / "web" / "alarm.yaml"
+
+
+def _browser_check(graph_path: Path) -> dict:
+    if NODE is None:
+        if REQUIRED:
+            pytest.fail("node is required (SOFTLOCK_REQUIRE_NODE=1) but not on PATH")
+        pytest.skip("node not installed")
+    out = subprocess.run([NODE, "web/tests/check.mjs", str(graph_path)],
+                         cwd=ROOT, capture_output=True, text=True, timeout=120, check=True)
+    return json.loads(out.stdout)
+
+
+def _assert_agrees(got: dict, r) -> None:
+    assert got["verdict"] == r.verdict and got["states"] == r.states
+    assert got["traps"] == list(r.traps)
+    assert got["fatal"] == [{"label": f.label, "path": list(f.path), "reason": f.reason} for f in r.fatal_moves]
+    assert got["deadRooms"] == list(r.dead_rooms) and got["deadItems"] == list(r.dead_items)
+    if r.verdict == "OK":
+        assert got["walkthrough"] == list(r.walkthrough)
+
+
+@pytest.mark.parametrize("set_name,name", [(s, n) for s in ("levels", "levels-broken")
+                                            for n in ("one-key-two-doors", "the-well", "the-manor")])
+def test_browser_engine_agrees_with_python(set_name, name):
+    got = _browser_check(Path("web") / "data" / set_name / f"{name}.json")
+    _assert_agrees(got, analyze(load_level(ROOT / set_name / f"{name}.yaml")))
+
+
+def test_browser_engine_agrees_on_a_flag_reason(tmp_path):
+    level = load_level(ALARM)
+    graph = tmp_path / "alarm.json"
+    graph.write_text(json.dumps(export_graph(level, "web")), encoding="utf-8")
+    got = _browser_check(graph)
+    r = analyze(level)
+    assert r.verdict == "SOFTLOCK" and r.fatal_moves[0].reason.startswith("flag 'alarm' is now set")
+    _assert_agrees(got, r)
