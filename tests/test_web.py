@@ -251,7 +251,11 @@ def test_generate_seed_one_is_unchanged():
 def test_pick_generated_is_thirty_deterministic_unique(picked):
     assert (web.GENERATED_COUNT, web.GENERATED_FIRST_SEED) == (30, 1)
     assert len(picked) == 30
-    assert [lv.name for lv in web.pick_generated()] == [lv.name for lv in picked]
+    # an independent, uncached walk must give the same levels (the cached one would make this vacuous)
+    fresh = web._pick(web.GENERATED_COUNT, web.GENERATED_FIRST_SEED, web.GENERATED_MAX_SEEDS,
+                      web.GENERATED_MIN_STATES, web.GENERATED_MAX_STATES)
+    assert [lv.name for lv in fresh] == [lv.name for lv in picked]
+    assert web.pick_generated() == picked and web.pick_generated() is not web.pick_generated()
     names = [lv.name for lv in picked]
     assert len(set(names)) == 30 and all(GEN_NAME.fullmatch(n) for n in names)
     assert names == sorted(names)

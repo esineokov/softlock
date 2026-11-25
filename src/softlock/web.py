@@ -6,6 +6,7 @@ command line runs. Nothing here draws or concludes anything; it only dumps the g
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 
@@ -126,22 +127,31 @@ def pick_generated() -> list[Level]:
     Walks seeds upward from GENERATED_FIRST_SEED and keeps the first GENERATED_COUNT // 2 levels
     whose verdict is SOFTLOCK and the first GENERATED_COUNT // 2 whose verdict is OK, skipping
     every other verdict and levels outside GENERATED_MIN_STATES..GENERATED_MAX_STATES states.
-    The verdict only chooses here; it is never written to the site."""
-    each = GENERATED_COUNT // 2
+    The verdict only chooses here; it is never written to the site.
+
+    The selection is expensive (about 130 full analyses), so it is memoized per set of constants."""
+    return list(_pick_cached(GENERATED_COUNT, GENERATED_FIRST_SEED, GENERATED_MAX_SEEDS,
+                             GENERATED_MIN_STATES, GENERATED_MAX_STATES))
+
+
+def _pick(count: int, first_seed: int, max_seeds: int, min_states: int, max_states: int) -> tuple[Level, ...]:
+    each = count // 2
     found: dict[str, list[Level]] = {"SOFTLOCK": [], "OK": []}
-    for seed in range(GENERATED_FIRST_SEED, GENERATED_FIRST_SEED + GENERATED_MAX_SEEDS):
+    for seed in range(first_seed, first_seed + max_seeds):
         level = generate(seed)
         r = analyze(level)
         if r.verdict not in found or len(found[r.verdict]) >= each:
             continue
-        if not GENERATED_MIN_STATES <= r.states <= GENERATED_MAX_STATES:
+        if not min_states <= r.states <= max_states:
             continue
         found[r.verdict].append(level)
         if all(len(v) >= each for v in found.values()):
-            return sorted((lv for v in found.values() for lv in v), key=lambda lv: lv.name)
+            return tuple(sorted((lv for v in found.values() for lv in v), key=lambda lv: lv.name))
     raise LevelError(f"found only {len(found['SOFTLOCK'])} SOFTLOCK and {len(found['OK'])} OK generated "
-                     f"levels within {GENERATED_MAX_SEEDS} seeds from seed {GENERATED_FIRST_SEED}; "
-                     f"need {each} of each")
+                     f"levels within {max_seeds} seeds from seed {first_seed}; need {each} of each")
+
+
+_pick_cached = functools.lru_cache(maxsize=None)(_pick)
 
 
 def render_queries_js() -> str:
