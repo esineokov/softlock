@@ -1,0 +1,10 @@
+name: unbeatable
+start: hall
+goal: {room: vault}
+rooms:
+  hall: {}
+  closet: {items: [key]}
+  vault: {}
+exits:
+  - {from: hall, to: vault, requires: key}
+  - {from: closet, to: hall}

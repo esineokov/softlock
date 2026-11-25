@@ -47,26 +47,35 @@ function inBatches(db, query, rows) {
   for (let o = 0; o < rows.length; o += BATCH) execute(db, query, { r: rows.slice(o, o + BATCH) });
 }
 
-function loadGraph(db, graph) {
-  for (const q of INDEXES) execute(db, q);
+// Checks every label, relationship type and relationship end before anything is sent to
+// Relate. Returns the first label of each node id and the relationships grouped by
+// "type:startLabel:endLabel".
+function plan(graph) {
+  if (!Array.isArray(graph.nodes) || !Array.isArray(graph.rels)) throw new Error('graph has no nodes or rels list');
   const firstLabel = new Map();
   for (const n of graph.nodes) {
     if (!Array.isArray(n.l) || n.l.length === 0) throw new Error(`node ${n.i} has no label`);
     n.l.forEach(plainName);
     firstLabel.set(n.i, n.l[0]);
   }
+  const rels = groupBy(graph.rels, (r) => {
+    const la = firstLabel.get(r.a);
+    const lb = firstLabel.get(r.b);
+    plainName(r.t);
+    if (la === undefined || lb === undefined) throw new Error(`relationship ${r.t} ${r.a}->${r.b} points to a missing node`);
+    return `${r.t}:${la}:${lb}`;
+  });
+  return { firstLabel, rels };
+}
+
+function loadGraph(db, graph, { firstLabel, rels: relGroups }) {
+  for (const q of INDEXES) execute(db, q);
   const tmpLabels = [...new Set(firstLabel.values())];
   for (const label of tmpLabels) execute(db, tmpIndex(label));
   for (const [labels, nodes] of groupBy(graph.nodes, (n) => n.l.join(':'))) {
     inBatches(db, createNodes(labels), nodes.map((n) => ({ i: n.i, p: n.p })));
   }
-  const ends = (r) => {
-    const la = firstLabel.get(r.a);
-    const lb = firstLabel.get(r.b);
-    if (la === undefined || lb === undefined) throw new Error(`relationship ${r.t} ${r.a}->${r.b} points to a missing node`);
-    return `${plainName(r.t)}:${la}:${lb}`;
-  };
-  for (const [key, rels] of groupBy(graph.rels, ends)) {
+  for (const [key, rels] of relGroups) {
     const [type, la, lb] = key.split(':');
     inBatches(db, createRels(type, la, lb), rels.map((r) => ({ a: r.a, b: r.b, p: r.p })));
   }
@@ -89,9 +98,10 @@ class Engine {
     if (!graph || graph.format !== FORMAT) {
       throw new Error(`unsupported graph format ${JSON.stringify(graph?.format)}; expected ${FORMAT}`);
     }
+    const checked = plan(graph); // throws before a database is opened
     const db = new this.#RelateDb();
     try {
-      loadGraph(db, graph);
+      loadGraph(db, graph, checked);
     } catch (e) {
       db.free();
       throw e;

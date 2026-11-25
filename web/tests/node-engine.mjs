@@ -5,21 +5,29 @@ import { createEngine } from '../engine.js';
 
 const WASM = new URL('../vendor/relate-wasm/relate_bg.wasm', import.meta.url);
 let wasmBytes = null;
-const databases = new WeakMap(); // engine -> {db}: the database it opened last
+const databases = new WeakMap(); // engine -> {db, executed}: the database it opened last
 
 export async function nodeEngine() {
   wasmBytes ??= readFileSync(WASM);
-  const opened = { db: null };
+  const opened = { db: null, executed: 0 };
   class TrackedDb extends RelateDb {
     constructor(...args) {
       super(...args);
       opened.db = this;
+    }
+
+    execute(...args) {
+      opened.executed++;
+      return super.execute(...args);
     }
   }
   const engine = await createEngine(init, TrackedDb, wasmBytes);
   databases.set(engine, opened);
   return engine;
 }
+
+// How many statements the engine has sent to any of its databases so far (tests only).
+export const executed = (engine) => databases.get(engine).executed;
 
 // A query that is not one of the named QUERIES, run on the engine's current database
 // (tests only: lets a test look at the loaded graph the way the engine does not).

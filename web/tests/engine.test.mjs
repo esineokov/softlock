@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nodeEngine, raw } from './node-engine.mjs';
+import { executed, nodeEngine, raw } from './node-engine.mjs';
 
 const graph = (set, name) =>
   JSON.parse(readFileSync(new URL(`../data/${set}/${name}.json`, import.meta.url), 'utf8'));
@@ -70,4 +70,38 @@ test('unknown query names and unknown formats are refused', async () => {
   engine.load(BROKEN);
   assert.throws(() => engine.rows('NOPE'), /NOPE/);
   assert.throws(() => engine.load({ format: 2 }), /format/);
+});
+
+const copy = (g) => JSON.parse(JSON.stringify(g));
+
+test('the loader refuses a label or a relationship type that is not a plain name before any query runs', async () => {
+  const engine = await nodeEngine();
+  const label = copy(BROKEN);
+  label.nodes[0].l = ['A) DETACH DELETE n //'];
+  const type = copy(BROKEN);
+  type.rels[0].t = 'MOVE]->(b) DETACH DELETE b //';
+  const before = executed(engine);
+  assert.throws(() => engine.load(label), /bad label or type in graph: "A\) DETACH DELETE n \/\/"/);
+  assert.throws(() => engine.load(type), /bad label or type in graph: "MOVE\]->/);
+  assert.equal(executed(engine), before, 'no statement was sent');
+});
+
+test('the loader refuses a relationship to a missing node', async () => {
+  const engine = await nodeEngine();
+  const g = copy(BROKEN);
+  g.rels[0].b = 999999;
+  assert.throws(() => engine.load(g), /points to a missing node/);
+});
+
+test('after a failed load the previously loaded level still answers', async () => {
+  const engine = await nodeEngine();
+  engine.load(BROKEN);
+  const bad = copy(FIXED);
+  bad.rels[bad.rels.length - 1].a = 999999;
+  assert.throws(() => engine.load(bad), /missing node/);
+  const label = copy(FIXED);
+  label.nodes[3].l = ['State', 'x y'];
+  assert.throws(() => engine.load(label), /bad label/);
+  assert.equal(engine.rows('Q_STATE_COUNT')[0].n, 5);
+  assert.equal(engine.check().verdict, 'SOFTLOCK');
 });

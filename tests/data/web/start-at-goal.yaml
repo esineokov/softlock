@@ -1,0 +1,8 @@
+name: start-at-goal
+start: hall
+goal: {room: hall}
+rooms:
+  hall: {}
+  yard: {items: [stone]}
+exits:
+  - {from: hall, to: yard, both: true}

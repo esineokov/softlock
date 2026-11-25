@@ -199,7 +199,7 @@ as JSON (`web/data/`) and the page re-creates the graph in an in-memory Relate d
 lives in `web/engine.js`; it only loads data and draws no conclusion. `winnable` is not shipped:
 the exported data has no marks, and the browser computes them by running `MARK_WINNABLE_SEED` and
 `MARK_WINNABLE_STEP` in Relate. JavaScript keeps the current state and formats text; it does not
-search the graph. A test (`tests/test_web_parity.py`, seven levels) runs the page's engine under
+search the graph. A test (`tests/test_web_parity.py`, nine levels) runs the page's engine under
 Node and requires the same verdict, trap states and fatal moves as the Python build; it is
 skipped when Node is not installed, unless `SOFTLOCK_REQUIRE_NODE=1` (CI sets it).
 

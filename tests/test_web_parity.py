@@ -52,3 +52,24 @@ def test_browser_engine_agrees_on_a_flag_reason(tmp_path):
     r = analyze(level)
     assert r.verdict == "SOFTLOCK" and r.fatal_moves[0].reason.startswith("flag 'alarm' is now set")
     _assert_agrees(got, r)
+
+
+def _parity_of(tmp_path, name: str):
+    level = load_level(ROOT / "tests" / "data" / "web" / f"{name}.yaml")
+    graph = tmp_path / f"{name}.json"
+    graph.write_text(json.dumps(export_graph(level, "web")), encoding="utf-8")
+    return _browser_check(graph), analyze(level)
+
+
+def test_browser_engine_agrees_on_an_unbeatable_level_with_dead_content(tmp_path):
+    got, r = _parity_of(tmp_path, "unbeatable")
+    assert r.verdict == "UNBEATABLE" and r.dead_rooms and r.dead_items
+    _assert_agrees(got, r)
+    assert got["fatal"] == [] and got["walkthrough"] is None
+
+
+def test_browser_engine_agrees_when_the_start_is_the_goal(tmp_path):
+    got, r = _parity_of(tmp_path, "start-at-goal")
+    assert r.verdict == "OK" and list(r.walkthrough) == []
+    _assert_agrees(got, r)
+    assert got["walkthrough"] == []
