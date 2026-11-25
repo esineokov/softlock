@@ -342,7 +342,11 @@ serve` only hands out the files of `web/`, and Relate itself runs inside the pag
 You play a level with the mouse (click a move, `Undo`, `Restart`; pick a level and its version
 "with the trap" or "fixed"), press `Check level` to get the verdict with the trap rooms in red and
 the fatal move with its reason (`Play it` replays the way into the trap), or `Show walkthrough`
-for a way to win. The list "Queries run by Relate in this tab" shows every Cypher query that
+for a way to win. `Random level` loads one of 30 generated levels, never the one already shown
+(15 with a softlock and 15 without); a generated level has a single version. The 30 levels come from the
+same seeded generator as the benchmark and are chosen at export time by Python, but the page learns
+nothing from that choice: whether a level has a trap is found in the browser by Relate when you press
+`Check level`. The list "Queries run by Relate in this tab" shows every Cypher query that
 produced what is on screen, with its text. The screenshot near the top of this README shows
 the page after `Play it` on `one-key-two-doors`.
 

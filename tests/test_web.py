@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -93,7 +94,7 @@ def test_committed_site_is_up_to_date(monkeypatch):
 def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
     out = tmp_path / "site"
     assert main(["web", "--out", str(out)]) == 0
-    assert "wrote 8 files to" in capsys.readouterr().out
+    assert "wrote 38 files to" in capsys.readouterr().out
     assert main(["web", "--out", str(out), "--check"]) == 0
     assert capsys.readouterr().out.strip() == "web: up to date"
 
@@ -112,7 +113,7 @@ def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
 
 def test_site_layout_and_index(tmp_path):
     paths = write_site(ROOT / "levels", ROOT / "levels-broken", tmp_path)
-    assert len(paths) == 8 and all(p.is_file() for p in paths)
+    assert len(paths) == 38 and all(p.is_file() for p in paths)
     index = json.loads((tmp_path / "data" / "index.json").read_text(encoding="utf-8"))
     assert index["format"] == 1
     sizes = [e["states"]["fixed"] for e in index["levels"]]
@@ -202,10 +203,11 @@ def test_web_check_reports_orphans_and_write_removes_them(tmp_path, capsys):
     capsys.readouterr()
     old = out / "data" / "levels" / "old-name.json"
     old_broken = out / "data" / "levels-broken" / "old-name.json"
+    old_gen = out / "data" / "generated" / "gen-9999.json"
     other = out / "data" / "notes.txt"
     keep = out / "data" / "extra" / "x.json"
     keep.parent.mkdir()
-    for p in (old, old_broken, other, keep):
+    for p in (old, old_broken, old_gen, other, keep):
         p.write_text("{}", encoding="utf-8")
     beside = out / "keep.json"  # outside data/: not ours to judge
     beside.write_text("{}", encoding="utf-8")
@@ -213,15 +215,78 @@ def test_web_check_reports_orphans_and_write_removes_them(tmp_path, capsys):
     assert main(["web", "--out", str(out), "--check"]) == 1
     lines = capsys.readouterr().out.splitlines()
     assert sorted(x for x in lines if x.startswith("ORPHAN ")) == sorted(
-        f"ORPHAN {p}" for p in (old, old_broken, other, keep))
+        f"ORPHAN {p}" for p in (old, old_broken, old_gen, other, keep))
     assert not any("STALE" in x for x in lines) and "run: softlock web" in lines
     assert old.exists()  # --check removes nothing
 
     assert main(["web", "--out", str(out)]) == 0
     text = capsys.readouterr().out
-    assert "removed 2 orphan files" in text
-    assert not old.exists() and not old_broken.exists()
+    assert "removed 3 orphan files" in text
+    assert not old.exists() and not old_broken.exists() and not old_gen.exists()
     assert other.exists() and keep.exists() and beside.exists()
     assert main(["web", "--out", str(out), "--check"]) == 1
     text = capsys.readouterr().out
     assert f"ORPHAN {other}" in text and f"ORPHAN {keep}" in text and "old-name" not in text
+
+
+# ---- the thirty generated levels behind the "Random level" button ----
+
+GEN_NAME = re.compile(r"gen-\d{4}")
+GEN_ONE_SHAPE = (6, 10)  # rooms, exits of generate(1), captured before the change
+
+
+@pytest.fixture(scope="module")
+def picked():
+    return web.pick_generated()
+
+
+def test_generate_seed_one_is_unchanged():
+    from softlock.gen import generate
+    level = generate(1)
+    assert level.name == "gen-0001"
+    assert [r for r in level.rooms] == [f"r{i}" for i in range(len(level.rooms))]
+    assert (len(level.rooms), len(level.exits)) == GEN_ONE_SHAPE
+
+
+def test_pick_generated_is_thirty_deterministic_unique(picked):
+    assert (web.GENERATED_COUNT, web.GENERATED_FIRST_SEED) == (30, 1)
+    assert len(picked) == 30
+    assert [lv.name for lv in web.pick_generated()] == [lv.name for lv in picked]
+    names = [lv.name for lv in picked]
+    assert len(set(names)) == 30 and all(GEN_NAME.fullmatch(n) for n in names)
+    assert names == sorted(names)
+
+
+def test_pick_generated_is_fifteen_and_fifteen_of_sane_size(picked):
+    reports = [checks.analyze(lv) for lv in picked]
+    assert sorted(r.verdict for r in reports).count("SOFTLOCK") == 15
+    assert sorted(r.verdict for r in reports).count("OK") == 15
+    assert all(12 <= r.states <= 400 for r in reports)
+
+
+def test_pick_generated_gives_up_instead_of_looping(monkeypatch):
+    assert web.GENERATED_MAX_SEEDS == 2000
+    monkeypatch.setattr(web, "GENERATED_MAX_SEEDS", 20)
+    with pytest.raises(LevelError, match=r"within 20 seeds"):
+        web.pick_generated()
+
+
+def test_render_site_has_the_generated_files_and_index(picked):
+    files = render_site(ROOT / "levels", ROOT / "levels-broken")
+    gen = {k: v for k, v in files.items() if k.startswith("data/generated/")}
+    assert len(gen) == 30
+    index = json.loads(files["data/index.json"])
+    assert [e["name"] for e in index["generated"]] == [lv.name for lv in picked]
+    for e in index["generated"]:
+        assert e["file"] == f"data/generated/{e['name']}.json"
+        g = json.loads(files[e["file"]])
+        assert g["set"] == "generated" and g["level"] == e["name"] and g["states"] == e["states"]
+        assert sum(1 for n in g["nodes"] if n["l"] == ["State"]) == e["states"]
+
+
+def test_no_exported_file_carries_a_verdict(picked):
+    files = render_site(ROOT / "levels", ROOT / "levels-broken")
+    for rel, data in files.items():
+        if rel.startswith("data/generated/") or rel == "data/index.json":
+            text = data.decode("utf-8").lower().replace("softlock_version", "")  # the writer's version field
+            assert "winnable" not in text and "softlock" not in text and "verdict" not in text, rel

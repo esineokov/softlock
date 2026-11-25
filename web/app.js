@@ -36,6 +36,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   main: document.querySelector('main'),
   level: $('level'),
+  random: $('random'),
   version: $('version'),
   radios: [...document.querySelectorAll('#version input[name=version]')],
   map: $('map'),
@@ -60,8 +61,8 @@ const ui = {
 const app = {
   engine: null,
   index: null,
-  entry: null, // the index.json entry of the loaded level
-  version: null, // 'broken' | 'fixed'
+  entry: null, // the index.json entry of the loaded level ({name, generated: true, file, states} for a random one)
+  version: null, // 'broken' | 'fixed'; null for a generated level, which has one version
   game: null,
   state: null,
   moves: [],
@@ -300,13 +301,32 @@ function clearPlay(message) {
   renderLog();
 }
 
+// A generated level shows as one extra option of the level selector, `random: gen-0007`; it
+// goes away as soon as a named level is loaded.
+const randomValue = (entry) => `random:${entry.name}`;
+
+function syncRandomOption() {
+  const old = ui.level.querySelector('option[data-random]');
+  if (!app.entry?.generated) {
+    old?.remove();
+    return;
+  }
+  const o = old ?? el('option');
+  o.dataset.random = '1';
+  o.value = randomValue(app.entry);
+  o.textContent = `random: ${app.entry.name}`;
+  if (!old) ui.level.append(o);
+}
+
 // Puts every control in line with the session: busy disables everything, and the level and
 // version controls always show what is actually loaded.
 function syncControls() {
   const ready = !app.busy && app.state !== null;
   const canPick = !app.busy && app.index !== null;
   ui.level.disabled = !canPick;
-  if (app.entry) ui.level.value = app.entry.name;
+  ui.random.disabled = !canPick || app.index.generated.length === 0;
+  syncRandomOption();
+  if (app.entry) ui.level.value = app.entry.generated ? randomValue(app.entry) : app.entry.name;
   for (const r of ui.radios) {
     r.disabled = !canPick || !app.entry?.[r.value];
     r.checked = r.value === app.version;
@@ -425,6 +445,23 @@ async function fetchJson(url) {
 async function loadLevel(entry, version) {
   const file = entry[version];
   if (!file) throw new Error(`level ${entry.name} has no ${version} version`);
+  await loadGraph(file, entry, version);
+}
+
+// A generated level: one graph, no versions.
+async function loadGenerated(entry) {
+  await loadGraph(entry.file, { ...entry, generated: true }, null);
+}
+
+// Another generated level than the one shown, chosen at random.
+function pickRandom() {
+  const shown = app.entry?.generated ? app.entry.name : null;
+  const others = app.index.generated.filter((g) => g.name !== shown);
+  if (others.length === 0) throw new Error('there is no other generated level to show');
+  return others[Math.floor(Math.random() * others.length)];
+}
+
+async function loadGraph(file, entry, version) {
   const graph = await fetchJson(`./${file}`);
   if (!graph.layout || typeof graph.layout !== 'object') throw new Error(`${file} has no room layout`);
   app.engine.load(graph); // replaces the previous graph and restarts the query log
@@ -470,6 +507,10 @@ async function start() {
     if (index?.format !== 1 || !Array.isArray(index.levels) || index.levels.length === 0) {
       throw new Error(`${INDEX} lists no levels in format 1`);
     }
+    if (index.generated !== undefined && !Array.isArray(index.generated)) {
+      throw new Error(`${INDEX} has a malformed list of generated levels`);
+    }
+    index.generated ??= [];
     app.engine = engine;
     app.index = index;
     ui.level.replaceChildren(...index.levels.map((lv) => {
@@ -493,6 +534,7 @@ ui.level.addEventListener('change', () => {
   const entry = app.index?.levels.find((lv) => lv.name === ui.level.value);
   if (entry) act(() => loadLevel(entry, defaultVersion(entry)));
 });
+ui.random.addEventListener('click', () => act(() => loadGenerated(pickRandom())));
 ui.version.addEventListener('change', (ev) => {
   if (ev.target.name === 'version' && app.entry) act(() => loadLevel(app.entry, ev.target.value));
 });

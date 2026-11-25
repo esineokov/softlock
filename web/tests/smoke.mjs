@@ -293,6 +293,36 @@ async function main() {
     await shoot('manor-checked', [[1280, 720], [390, 844]]);
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
+    // 5b. the Random level button: a generated level, no versions, checked by Relate
+    const levelText = () => ev(`document.querySelector('#level').selectedOptions[0].textContent`);
+    const radiosOff = () => ev(`[...document.querySelectorAll('#version input')].every((r) => r.disabled && !r.checked)`);
+    await press('#random');
+    let shown = await levelText();
+    check(shown.startsWith('random: gen-'), `#level shows a random option (got '${shown}')`);
+    check(await radiosOff(), 'the version radios are disabled and unchecked for a generated level');
+    check(await text('#status') === 'Moves: 0', `status 'Moves: 0' on a random level (got '${await text('#status')}')`);
+    check(await ev(`document.querySelectorAll('#map g.room').length`) > 0, 'the random level draws rooms');
+    check(await text('#verdict') === '', 'a random level starts unchecked');
+    await press('#check');
+    const randomVerdict = await text('#verdict');
+    check(/^(SOFTLOCK|OK)/.test(randomVerdict), `the random level gets a verdict (got '${randomVerdict}')`);
+    for (let i = 0; i < 5; i++) {
+      await press('#random');
+      const next = await levelText();
+      check(next.startsWith('random: gen-') && next !== shown, `Random level changes the level (${shown} -> ${next})`);
+      check(await ev(`document.querySelectorAll('#level option[data-random]').length`) === 1, 'one random option at most');
+      check(await text('#verdict') === '' && await text('#status') === 'Moves: 0', 'a level switch resets verdict and moves');
+      shown = next;
+    }
+    await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
+      s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(50);
+    check(await idle(), 'the page loads the manor after a random level');
+    check(await ev(`[...document.querySelectorAll('#version input')].every((r) => !r.disabled)`), 'the radios are enabled again');
+    check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the manor opens broken again');
+    check(await ev(`document.querySelectorAll('#level option[data-random]').length`) === 0, 'the random option is gone');
+    check(await text('#verdict') === '', 'the verdict is cleared by a named level');
+
     // 6. nothing went wrong on the way
     await sleep(100);
     check(problems.length === 0, `no console errors or failed requests:\n  ${problems.join('\n  ')}`);

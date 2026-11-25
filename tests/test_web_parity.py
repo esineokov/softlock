@@ -73,3 +73,20 @@ def test_browser_engine_agrees_when_the_start_is_the_goal(tmp_path):
     assert r.verdict == "OK" and list(r.walkthrough) == []
     _assert_agrees(got, r)
     assert got["walkthrough"] == []
+
+
+def _generated_cases():
+    from softlock.web import pick_generated
+    picked = [(lv, analyze(lv)) for lv in pick_generated()]
+    first_softlock = next(lv for lv, r in picked if r.verdict == "SOFTLOCK")
+    first_ok = next(lv for lv, r in picked if r.verdict == "OK")
+    largest = max(picked, key=lambda p: p[1].states)[0]
+    return [first_softlock, first_ok, largest]
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["first-softlock", "first-ok", "largest"])
+def test_browser_engine_agrees_on_generated_levels(tmp_path, which):
+    level = _generated_cases()[which]
+    graph = tmp_path / f"{level.name}.json"
+    graph.write_text(json.dumps(export_graph(level, "generated")), encoding="utf-8")
+    _assert_agrees(_browser_check(graph), analyze(level))
