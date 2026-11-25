@@ -20,5 +20,6 @@ export const QUERIES = Object.freeze({
   "Q_WEB_MOVES": "MATCH (a:State {id: $id})-[m:MOVE]->(b:State)\nRETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref,\n       CASE WHEN a.winnable = true AND b.winnable IS NULL THEN true ELSE false END AS fatal\nORDER BY label, dst",
   "Q_WEB_TRAP_ROOMS": "MATCH (s:State)-[:IN]->(r:Room)\nWITH r.name AS name, count(s) AS n, sum(CASE WHEN s.winnable IS NULL THEN 1 ELSE 0 END) AS t\nWHERE t = n RETURN name ORDER BY name",
   "Q_WEB_ITEMS": "MATCH (i:Item)-[:LIES_IN]->(r:Room)\nRETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id",
-  "Q_WEB_EXITS": "MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)\nRETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage\nORDER BY id"
+  "Q_WEB_EXITS": "MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)\nRETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage,\n       x.door AS door\nORDER BY id",
+  "Q_WEB_ACTIONS": "MATCH (x:Action)-[:IN_ROOM]->(r:Room)\nOPTIONAL MATCH (x)-[:SETS]->(f:Flag)\nOPTIONAL MATCH (x)-[:CONSUMES]->(k:ItemKind)\nRETURN x.id AS id, r.name AS room, x.requires AS requires,\n       collect(DISTINCT f.name) AS sets, collect(DISTINCT k.name) AS consumes\nORDER BY id"
 });

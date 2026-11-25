@@ -53,9 +53,19 @@ Q_WEB_ITEMS = """MATCH (i:Item)-[:LIES_IN]->(r:Room)
 RETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id"""
 
 # Q_PIC_EXITS plus the passage both directions of a `both: true` exit share, so the page can
-# draw them as one line.
+# draw them as one corridor, and the door an exit that spends items opens (flag `open:<door>`).
 Q_WEB_EXITS = """MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
-RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage
+RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage,
+       x.door AS door
+ORDER BY id"""
+
+# The actions of the level, each with the room it is in, so the page can draw them as objects
+# (a lever, a pedestal). `sets` and `consumes` only choose the drawing.
+Q_WEB_ACTIONS = """MATCH (x:Action)-[:IN_ROOM]->(r:Room)
+OPTIONAL MATCH (x)-[:SETS]->(f:Flag)
+OPTIONAL MATCH (x)-[:CONSUMES]->(k:ItemKind)
+RETURN x.id AS id, r.name AS room, x.requires AS requires,
+       collect(DISTINCT f.name) AS sets, collect(DISTINCT k.name) AS consumes
 ORDER BY id"""
 
 QUERIES: dict[str, str] = {
@@ -80,6 +90,7 @@ QUERIES: dict[str, str] = {
     "Q_WEB_TRAP_ROOMS": Q_WEB_TRAP_ROOMS,
     "Q_WEB_ITEMS": Q_WEB_ITEMS,
     "Q_WEB_EXITS": Q_WEB_EXITS,
+    "Q_WEB_ACTIONS": Q_WEB_ACTIONS,
 }
 
 _DUMP_NODES = "MATCH (n) RETURN id(n) AS i, labels(n) AS l, properties(n) AS p"
