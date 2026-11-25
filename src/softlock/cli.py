@@ -1,10 +1,14 @@
-"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect`, `suggest`, `web` and `bench`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect`, `suggest`, `web`, `serve` and `bench`."""
 
 from __future__ import annotations
 
 import argparse
+import errno
+import functools
+import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -384,6 +388,63 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
+class _SiteHandler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".wasm": "application/wasm",
+        ".js": "text/javascript",
+        ".mjs": "text/javascript",
+        ".json": "application/json",
+    }
+
+    def end_headers(self) -> None:
+        self.send_header("Cache-Control", "no-cache")  # a rebuilt page is picked up on reload
+        super().end_headers()
+
+
+class _SiteServer(http.server.ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second server bind a port that is already taken;
+    # ask for the port exclusively there instead, so "port in use" is reported.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    site = Path(args.dir)
+    if not site.is_dir():
+        return _error(f"{site}: no such directory")
+    if not (site / "index.html").is_file():
+        return _error(f"{site}: no index.html in this directory")
+    handler = functools.partial(_SiteHandler, directory=str(site.resolve()))
+    try:
+        server = _SiteServer(("127.0.0.1", args.port), handler)
+    except OSError as e:
+        if e.errno in (errno.EADDRINUSE, errno.EACCES) or getattr(e, "winerror", None) in (10048, 10013):
+            return _error(f"port {args.port} is in use")
+        return _error(f"cannot listen on port {args.port}: {e.strerror or e}")
+    port = server.server_address[1]
+    print(f"serving {site} at http://127.0.0.1:{port}/ (Ctrl-C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+def _port(value: str) -> int:
+    n = int(value)
+    if not 0 <= n <= 65535:
+        raise argparse.ArgumentTypeError("must be an integer from 0 to 65535")
+    return n
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -479,6 +540,11 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--out", default="web", help="where the site data goes (default: web)")
     w.add_argument("--check", action="store_true", help="write nothing; fail if the files on disk are stale")
     w.set_defaults(func=cmd_web)
+
+    se = sub.add_parser("serve", help="serve the browser page on 127.0.0.1")
+    se.add_argument("--dir", default="web", help="the folder to serve (default: web)")
+    se.add_argument("--port", type=_port, default=8000, help="port, 0 for any free one (default: 8000)")
+    se.set_defaults(func=cmd_serve)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

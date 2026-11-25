@@ -1,0 +1,184 @@
+// Browser smoke test of the page: node web/tests/smoke.mjs [--browser chrome|edge] [--shots DIR]
+// Starts `softlock serve --port 8765`, drives headless Chrome or Edge over the DevTools
+// protocol and plays the first level. Not part of `node --test`: it needs a real browser.
+// Exit codes: 0 ok, 1 an assertion failed, 3 no browser found.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findBrowser, killTree, launch, sleep } from './cdp.mjs';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const PORT = 8765;
+const BASE = `http://127.0.0.1:${PORT}/`;
+
+function option(name) {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+}
+
+class Failure extends Error {}
+function check(ok, what) {
+  if (!ok) throw new Failure(what);
+}
+
+function startServer() {
+  const exe = join(ROOT, '.venv', 'Scripts', 'softlock.exe');
+  const [cmd, args] = existsSync(exe) ? [exe, []] : ['softlock', []];
+  const proc = spawn(cmd, [...args, 'serve', '--port', String(PORT)], {
+    cwd: ROOT,
+    env: { ...process.env, DO_NOT_TRACK: '1', RELATE_TELEMETRY: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  proc.stdout.on('data', (d) => { out += d; });
+  proc.stderr.on('data', (d) => { err += d; });
+  const ready = (async () => {
+    for (let i = 0; i < 100; i++) {
+      if (out.includes('serving ')) return;
+      if (proc.exitCode !== null) throw new Failure(`softlock serve exited: ${err.trim() || out.trim()}`);
+      await sleep(100);
+    }
+    throw new Failure('softlock serve did not start within 10 s');
+  })();
+  return { proc, ready };
+}
+
+async function main() {
+  const wanted = option('--browser');
+  const browser = findBrowser(wanted ? [wanted] : undefined);
+  if (!browser) {
+    console.log('smoke: no Chrome or Edge found');
+    return 3;
+  }
+  const server = startServer();
+  let page = null;
+  try {
+    await server.ready;
+    page = await launch(browser.exe, { tmpRoot: join(ROOT, '.tmp') });
+    const problems = [];
+    page.on((method, p) => {
+      if (method === 'Runtime.consoleAPICalled' && p.type === 'error') {
+        problems.push(`console.error: ${p.args.map((a) => a.value ?? a.description).join(' ')}`);
+      } else if (method === 'Runtime.exceptionThrown') {
+        problems.push(`exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`);
+      } else if (method === 'Log.entryAdded' && p.entry.level === 'error') {
+        problems.push(`log error: ${p.entry.text} ${p.entry.url ?? ''}`.trim());
+      } else if (method === 'Network.loadingFailed' && !p.canceled) {
+        problems.push(`network failure: ${p.errorText} (request ${p.requestId})`);
+      } else if (method === 'Network.responseReceived' && p.response.status >= 400) {
+        problems.push(`HTTP ${p.response.status}: ${p.response.url}`);
+      }
+    });
+    await page.send('Runtime.enable');
+    await page.send('Log.enable');
+    await page.send('Network.enable');
+    await page.send('Page.enable');
+    await page.send('Page.navigate', { url: BASE });
+
+    const ev = page.evaluate;
+    const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
+    const buttons = () => ev(`[...document.querySelectorAll('#moves button')].map((b) => b.textContent.trim())`);
+    const idle = () => ev(`(async () => {
+      for (let i = 0; i < 200 && document.querySelector('main').getAttribute('aria-busy') === 'true'; i++)
+        await new Promise((r) => setTimeout(r, 25));
+      return document.querySelector('main').getAttribute('aria-busy') !== 'true';
+    })()`);
+    const click = async (label) => {
+      const found = await ev(`(() => {
+        const b = [...document.querySelectorAll('#moves button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)});
+        if (!b) return false;
+        b.click();
+        return true;
+      })()`);
+      check(found, `move button '${label}' exists`);
+      check(await idle(), 'the page finishes the move');
+    };
+    const logCount = () => ev(`Number(document.querySelector('#log-count').textContent)`);
+
+    const ready = await ev(`(async () => {
+      for (let i = 0; i < 300 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 50));
+      if (!window.softlockReady) return 'window.softlockReady never appeared';
+      try { await window.softlockReady; return 'ok'; } catch (e) { return 'softlockReady rejected: ' + e.message; }
+    })()`);
+    check(ready === 'ok', `page ready (${ready}); #error: ${await text('#error').catch(() => '?')}`);
+
+    // 1. the first level, broken version, at the start
+    check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the broken version is selected');
+    let b = await buttons();
+    check(b.length === 1 && b[0] === 'take key in kitchen', `one move 'take key in kitchen' (got ${JSON.stringify(b)})`);
+    check(await text('#pockets') === '—', `#pockets is '—' (got '${await text('#pockets')}')`);
+    const startLog = await logCount();
+    check(startLog > 0, 'the query log lists the queries of the first load');
+
+    // 2. take the key
+    await click('take key in kitchen');
+    check((await text('#pockets')).includes('key'), `#pockets contains key (got '${await text('#pockets')}')`);
+    check(await text('#status') === 'Moves: 1', `status 'Moves: 1' (got '${await text('#status')}')`);
+    b = await buttons();
+    check(b.length === 2, `two move buttons after taking the key (got ${JSON.stringify(b)})`);
+
+    // 3. a move, then undo twice
+    await click('open kitchen->cellar');
+    check(await text('#status') === 'Moves: 2', `status 'Moves: 2' (got '${await text('#status')}')`);
+    for (let i = 0; i < 2; i++) {
+      await ev(`document.querySelector('#undo').click()`);
+      check(await idle(), 'the page finishes undo');
+    }
+    b = await buttons();
+    check(b.length === 1, `one move button after two undos (got ${JSON.stringify(b)})`);
+    check(await text('#status') === 'Moves: 0', `status 'Moves: 0' after two undos (got '${await text('#status')}')`);
+
+    // 4. two clicks on the same button in one task count once
+    await ev(`(() => { const b = document.querySelector('#moves button'); b.click(); b.click(); })()`);
+    check(await idle(), 'the page finishes the double click');
+    await sleep(200);
+    check(await text('#status') === 'Moves: 1', `a double click counts once (got '${await text('#status')}')`);
+
+    // 5. switching to the fixed version starts a new game and a new log
+    const before = await logCount();
+    await ev(`(() => { const r = document.querySelector('#version input[value=fixed]'); r.checked = true;
+      r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(50);
+    check(await idle(), 'the page finishes loading the fixed version');
+    check(await text('#status') === 'Moves: 0', `status 'Moves: 0' after switching (got '${await text('#status')}')`);
+    const after = await logCount();
+    check(after === startLog && after < before, `log restarted (${before} before, ${after} after, ${startLog} at start)`);
+    check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
+
+    // optional screenshots of the largest level
+    const shots = option('--shots');
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await ev(`(() => { const s = document.querySelector('#level'); s.value = s.options[s.options.length - 1].value;
+        s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(50);
+      check(await idle(), 'the page loads the last level');
+      for (const scheme of ['light', 'dark']) {
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        for (const [w, h] of [[1280, 720], [390, 844]]) {
+          const size = await page.screenshot(join(shots, `manor-${w}-${scheme}.png`), w, h);
+          check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
+          console.log(`shot ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
+        }
+      }
+    }
+
+    // 6. nothing went wrong on the way
+    await sleep(100);
+    check(problems.length === 0, `no console errors or failed requests:\n  ${problems.join('\n  ')}`);
+
+    const version = page.product.split('/')[1] ?? page.product;
+    console.log(`smoke: ok (${browser.name} ${version})`);
+    return 0;
+  } catch (e) {
+    console.log(`smoke: FAILED: ${e instanceof Failure ? e.message : e.stack ?? e}`);
+    return 1;
+  } finally {
+    if (page) await page.close();
+    killTree(server.proc);
+  }
+}
+
+process.exitCode = await main();

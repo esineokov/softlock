@@ -1,0 +1,166 @@
+/* SoftLock page. System fonts only; colours are tokens so the dark scheme is one block. */
+:root {
+  --bg: #f7f7f5;
+  --panel: #ffffff;
+  --text: #1b1b1b;
+  --muted: #5d5d5a;
+  --line: #d6d6d1;
+  --room: #f0f0ed;
+  --room-line: #6b6b66;
+  --current: #1b1b1b;
+  --goal: #ffe6a0;
+  --goal-line: #9a7300;
+  --exit: #6b6b66;
+  --accent: #1d4ed8;
+  --accent-text: #ffffff;
+  --focus: #1d4ed8;
+  --error-bg: #fdecea;
+  --error-line: #b42318;
+  --won: #116329;
+  --stuck: #b42318;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161718;
+    --panel: #1f2022;
+    --text: #e8e8e6;
+    --muted: #a3a39f;
+    --line: #3a3b3e;
+    --room: #2a2b2e;
+    --room-line: #8d8d89;
+    --current: #f4f4f2;
+    --goal: #4d3f12;
+    --goal-line: #e0b84a;
+    --exit: #9a9a96;
+    --accent: #6d97ff;
+    --accent-text: #0d1117;
+    --focus: #8fb0ff;
+    --error-bg: #3a1d1b;
+    --error-line: #ff8a80;
+    --won: #6fd08c;
+    --stuck: #ff8a80;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto;
+  max-width: 1240px;
+  padding: 20px 24px 32px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+h1, h2 { margin: 0; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* header */
+.top {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 6px 24px; margin-bottom: 18px;
+}
+.top h1 { font-size: 26px; letter-spacing: -0.01em; }
+.tagline { flex-basis: 100%; margin: 0; color: var(--muted); }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.level-pick { display: inline-flex; align-items: center; gap: 8px; }
+#version { display: inline-flex; gap: 16px; margin: 0; padding: 0; border: 0; }
+#version label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+select, button { font: inherit; color: inherit; }
+select {
+  padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+  max-width: 100%;
+}
+input[type=radio] { margin: 0; accent-color: var(--accent); }
+
+/* errors */
+#error {
+  margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--error-line);
+  border-left-width: 4px; border-radius: 6px; background: var(--error-bg); white-space: pre-wrap;
+}
+
+/* main: map and play panel */
+main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start;
+}
+.map-box { min-width: 0; }
+.map-scroll {
+  overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  max-height: 70vh;
+}
+#map { display: block; width: 100%; height: auto; font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#map .room rect { fill: var(--room); stroke: var(--room-line); stroke-width: 1.5; }
+#map .room.goal rect { fill: var(--goal); stroke: var(--goal-line); }
+#map .room.current rect { stroke: var(--current); stroke-width: 4.5; }
+#map .room text { fill: var(--text); text-anchor: middle; }
+#map .room text.name { font-weight: 600; }
+#map .room text.items { fill: var(--muted); font-size: 12.5px; }
+#map .exit { fill: none; stroke: var(--exit); stroke-width: 1.5; }
+#map .head { fill: var(--exit); }
+#map .lbl {
+  fill: var(--text); font-size: 12.5px; text-anchor: middle;
+  paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round;
+}
+.note { margin: 6px 2px 0; color: var(--muted); font-size: 13px; }
+
+.side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.carry { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
+.carry div { display: flex; gap: 6px; min-width: 0; }
+.carry dt { color: var(--muted); }
+.carry dt::after { content: ":"; }
+.carry dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#status { margin: 0; font-size: 17px; font-weight: 600; }
+#status[data-kind=won] { color: var(--won); }
+#status[data-kind=stuck], #status[data-kind=error] { color: var(--stuck); }
+#status[data-kind=loading] { color: var(--muted); font-weight: 400; }
+
+.choices {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+}
+.choices h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+#moves { display: flex; flex-direction: column; gap: 6px; }
+#moves .empty { margin: 0; color: var(--muted); }
+
+button {
+  padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { cursor: default; opacity: 0.5; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+button.move {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  width: 100%; text-align: left; padding: 8px 12px; overflow-wrap: anywhere;
+}
+button.move .badge { color: var(--stuck); font-size: 13px; white-space: nowrap; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* checks (filled in by the next step) */
+.checks { margin-top: 24px; }
+#verdict { margin: 12px 0 0; font-weight: 600; }
+#verdict:empty, #findings:empty { display: none; }
+#findings { margin-top: 8px; }
+
+/* query log */
+#log { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+#log > summary { cursor: pointer; color: var(--muted); }
+#log-lines { margin: 8px 0 0; padding-left: 28px; font-size: 13px; }
+#log-lines summary { cursor: pointer; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+#log-lines pre {
+  margin: 4px 0 8px; padding: 8px 10px; overflow-x: auto; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px;
+}
+
+footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
+
+/* narrow screens: the play panel goes under the map */
+@media (max-width: 860px) {
+  body { padding: 14px 16px 24px; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .map-scroll { max-height: 55vh; }
+}

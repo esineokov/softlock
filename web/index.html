@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SoftLock — can the player get stuck?</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top">
+  <h1>SoftLock</h1>
+  <div class="pick">
+    <label class="level-pick">Level <select id="level" disabled></select></label>
+    <fieldset id="version">
+      <legend class="sr-only">Version of the level</legend>
+      <label><input type="radio" name="version" value="broken" checked disabled> with the trap</label>
+      <label><input type="radio" name="version" value="fixed" disabled> fixed</label>
+    </fieldset>
+  </div>
+  <p class="tagline">Can the player get stuck for good? Play the level, then let the graph answer.</p>
+</header>
+
+<p id="error" role="alert" hidden></p>
+
+<main aria-busy="true">
+  <section class="map-box" aria-label="Room map">
+    <div class="map-scroll" tabindex="0" aria-label="Room map, scrollable">
+      <svg id="map" role="img" aria-label="Room map" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <p id="map-note" class="note"></p>
+  </section>
+
+  <section class="side" aria-label="Play">
+    <dl class="carry">
+      <div><dt>Pockets</dt><dd id="pockets">—</dd></div>
+      <div><dt>Flags</dt><dd id="flags">—</dd></div>
+    </dl>
+    <p id="status" data-kind="loading" aria-live="polite">Loading Relate…</p>
+    <section class="choices" aria-labelledby="choices-title">
+      <h2 id="choices-title">What can you do?</h2>
+      <div id="moves"></div>
+    </section>
+    <div class="row">
+      <button type="button" id="undo" disabled>Undo</button>
+      <button type="button" id="restart" disabled>Restart</button>
+    </div>
+  </section>
+</main>
+
+<section class="checks" aria-label="Check the level">
+  <div class="row">
+    <button type="button" id="check" class="primary" disabled>Check level</button>
+    <button type="button" id="walkthrough" disabled>Show walkthrough</button>
+  </div>
+  <p id="verdict"></p>
+  <div id="findings"></div>
+</section>
+
+<details id="log">
+  <summary>Queries run by Relate in this tab (<span id="log-count">0</span>)</summary>
+  <ol id="log-lines"></ol>
+</details>
+
+<footer>Every answer on this page is a Cypher query run by Relate (WebAssembly) in your browser. No server.</footer>
+
+<script>
+  // Module scripts and fetch() do not work from file://, so say how to open the page instead.
+  if (location.protocol === 'file:') {
+    var e = document.getElementById('error');
+    e.textContent = 'This page must be served over http. Run: softlock serve';
+    e.hidden = false;
+    var s = document.getElementById('status');
+    s.textContent = 'Not loaded.';
+    s.setAttribute('data-kind', 'error');
+    document.querySelector('main').setAttribute('aria-busy', 'false');
+  } else {
+    var m = document.createElement('script');
+    m.type = 'module';
+    m.src = './app.js';
+    document.body.appendChild(m);
+  }
+</script>
+</body>
+</html>

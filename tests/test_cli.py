@@ -128,3 +128,73 @@ def test_relate_error_is_reported_without_traceback(monkeypatch, capsys):
     for argv in (["solve", "levels/the-well.yaml"], ["build", "levels/the-well.yaml", "--stores", "x"]):
         assert main(argv) == 2, argv
         assert capsys.readouterr().err.strip() == "error: store is broken", argv
+
+
+# ---- softlock serve ----
+
+def _serve_proc(directory, port="0"):
+    import subprocess
+    import sys
+    code = "import sys; from softlock.cli import main; sys.exit(main(sys.argv[1:]))"
+    return subprocess.Popen(
+        [sys.executable, "-c", code, "serve", "--dir", str(directory), "--port", port],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+
+
+def test_serve_missing_directory_is_exit_2(tmp_path, capsys):
+    assert main(["serve", "--dir", str(tmp_path / "nope")]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "Traceback" not in err
+
+
+def test_serve_directory_without_index_is_exit_2(tmp_path, capsys):
+    assert main(["serve", "--dir", str(tmp_path)]) == 2
+    assert "index.html" in capsys.readouterr().err
+
+
+def test_serve_answers_on_localhost_with_wasm_type(tmp_path):
+    import re
+    import urllib.request
+    (tmp_path / "index.html").write_text("<!doctype html><title>t</title>")
+    (tmp_path / "a.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+    (tmp_path / "a.js").write_text("export {};")
+    proc = _serve_proc(tmp_path)
+    try:
+        line = proc.stdout.readline()
+        m = re.fullmatch(r"serving (.+) at http://127\.0\.0\.1:(\d+)/ \(Ctrl-C to stop\)\n", line)
+        assert m, line
+        base = f"http://127.0.0.1:{m.group(2)}/"
+        with urllib.request.urlopen(base, timeout=10) as r:
+            assert r.status == 200 and b"<title>t</title>" in r.read()
+        with urllib.request.urlopen(base + "a.wasm", timeout=10) as r:
+            assert r.headers.get_content_type() == "application/wasm"
+        with urllib.request.urlopen(base + "a.js", timeout=10) as r:
+            assert r.headers.get_content_type() == "text/javascript"
+    finally:
+        proc.kill()
+        proc.communicate()
+
+
+def test_serve_port_in_use_is_exit_2(tmp_path, capsys):
+    import socket
+    (tmp_path / "index.html").write_text("x")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert main(["serve", "--dir", str(tmp_path), "--port", str(port)]) == 2
+    assert capsys.readouterr().err.strip() == f"error: port {port} is in use"
+
+
+def test_serve_ctrl_c_is_exit_0(tmp_path, monkeypatch, capsys):
+    import http.server
+
+    def interrupted(self, *args, **kwargs):
+        raise KeyboardInterrupt
+
+    (tmp_path / "index.html").write_text("x")
+    monkeypatch.setattr(http.server.HTTPServer, "serve_forever", interrupted)
+    assert main(["serve", "--dir", str(tmp_path), "--port", "0"]) == 0
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err and "serving" in captured.out
