@@ -246,7 +246,7 @@ function renderPlay() {
   ui.status.textContent = status.text;
   ui.status.dataset.kind = status.kind;
   renderRooms(ui.map, state);
-  renderMoves(ui.moves, moves, app.checked, (move) => act(() => show(applyMove(app.game, move))));
+  renderMoves(ui.moves, moves, app.checked, (move) => act(() => show(applyMove(app.game, move)), { toMoves: true }));
   renderLog();
 }
 
@@ -271,7 +271,7 @@ function renderReport() {
     const play = el('button', 'Play it', 'play');
     play.type = 'button';
     play.setAttribute('aria-label', `Play it: replay the way into the trap through ${move.label}`);
-    play.addEventListener('click', () => act(() => replay(move)));
+    play.addEventListener('click', () => act(() => replay(move), { toMoves: true }));
     box.append(play);
     ui.findings.append(box);
   }
@@ -334,9 +334,35 @@ function clearError() {
 
 // ---- actions ----
 
+const CONTROLS = 'button, select, input, summary';
+const usable = (node) => node?.isConnected && !node.disabled && node.getClientRects().length > 0;
+
+// Where keyboard focus goes after an action. `toMoves`: the first move button (the status
+// line when there is no move). Otherwise the control the action started from if it is still
+// usable, else the next usable control after it (or the last one before it).
+function focusTarget(from, toMoves) {
+  if (toMoves || !from.isConnected) return ui.moves.querySelector('button:enabled') ?? ui.status;
+  if (usable(from)) return from;
+  const all = [...document.querySelectorAll(CONTROLS)];
+  const i = all.indexOf(from);
+  return all.slice(i + 1).find(usable) ?? all.slice(0, i).reverse().find(usable) ?? ui.status;
+}
+
+// Every action disables its own control while it runs, which drops keyboard focus to <body>
+// (and a move button is replaced by the redraw). Put focus back, but only when it was lost
+// that way: never when nothing had focus before, and never away from where the person put it.
+function restoreFocus(from, toMoves) {
+  if (!from || from === document.body || from === document.documentElement) return;
+  const now = document.activeElement;
+  if (now && now !== document.body && now !== from) return;
+  focusTarget(from, toMoves).focus();
+}
+
 // Runs one user action at a time; every control is disabled until it has finished.
-async function act(work) {
+// `toMoves`: after the action, keyboard focus goes to the first move (see restoreFocus).
+async function act(work, { toMoves = false } = {}) {
   if (app.busy) return;
+  const from = document.activeElement;
   app.busy = true;
   syncControls();
   try {
@@ -347,6 +373,7 @@ async function act(work) {
   } finally {
     app.busy = false;
     syncControls();
+    restoreFocus(from, toMoves);
   }
 }
 
@@ -469,8 +496,8 @@ ui.level.addEventListener('change', () => {
 ui.version.addEventListener('change', (ev) => {
   if (ev.target.name === 'version' && app.entry) act(() => loadLevel(app.entry, ev.target.value));
 });
-ui.undo.addEventListener('click', () => act(() => show(undo(app.game))));
-ui.restart.addEventListener('click', () => act(() => show(restart(app.game))));
+ui.undo.addEventListener('click', () => act(() => show(undo(app.game)), { toMoves: true }));
+ui.restart.addEventListener('click', () => act(() => show(restart(app.game)), { toMoves: true }));
 ui.check.addEventListener('click', () => act(() => {
   runCheck();
   renderReport();

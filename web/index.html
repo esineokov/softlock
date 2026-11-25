@@ -26,7 +26,7 @@
 
 <main aria-busy="true">
   <section class="map-box" aria-label="Room map">
-    <div class="map-scroll" tabindex="0" aria-label="Room map, scrollable">
+    <div class="map-scroll" role="region" tabindex="0" aria-label="Room map, scrollable">
       <svg id="map" role="img" aria-label="Room map" xmlns="http://www.w3.org/2000/svg"></svg>
     </div>
     <p id="map-note" class="note"></p>
@@ -37,7 +37,7 @@
       <div><dt>Pockets</dt><dd id="pockets">—</dd></div>
       <div><dt>Flags</dt><dd id="flags">—</dd></div>
     </dl>
-    <p id="status" data-kind="loading" aria-live="polite">Loading Relate…</p>
+    <p id="status" data-kind="loading" aria-live="polite" tabindex="-1">Loading Relate…</p>
     <section class="choices" aria-labelledby="choices-title">
       <h2 id="choices-title">What can you do?</h2>
       <div id="moves"></div>
@@ -63,7 +63,7 @@
   <ol id="log-lines"></ol>
 </details>
 
-<footer>Every answer on this page is a Cypher query run by Relate (WebAssembly) in your browser. No server.</footer>
+<footer>Every answer on this page is a Cypher query run by Relate (WebAssembly) in your browser. No server-side logic: any static file server can serve it.</footer>
 
 <script>
   // Module scripts and fetch() do not work from file://, so say how to open the page instead.

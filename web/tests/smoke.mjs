@@ -5,7 +5,7 @@
 // protocol and plays the first level. Not part of `node --test`: it needs a real browser.
 // Exit codes: 0 ok, 1 an assertion failed, 3 no browser found.
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser, killTree, launch, sleep } from './cdp.mjs';
@@ -56,6 +56,13 @@ async function main() {
   }
   const server = startServer(PORT, option('--dir') ?? null);
   let bare = null;
+  const extraServers = [];
+  const extraDirs = [];
+  // A copy of web/ without its tests, for the sites broken on purpose (never the committed files).
+  const copySite = (dir, keep) => {
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(join(ROOT, 'web'), dir, { recursive: true, filter: (src) => !/[\\/]web[\\/]tests([\\/]|$)/.test(src) && keep(src) });
+  };
   const bareDir = join(ROOT, '.tmp', 'smoke-site-without-vendor');
   let page = null;
   try {
@@ -82,6 +89,15 @@ async function main() {
     await page.send('Page.navigate', { url: BASE });
 
     const ev = page.evaluate;
+    // How the page's start ends: 'resolved', 'rejected', or why neither happened.
+    const settle = () => ev(`(async () => {
+      for (let i = 0; i < 200 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 25));
+      if (!window.softlockReady) return 'softlockReady never appeared';
+      return Promise.race([
+        window.softlockReady.then(() => 'resolved', () => 'rejected'),
+        new Promise((r) => setTimeout(() => r('pending after 10 s'), 10000)),
+      ]);
+    })()`);
     const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
     const buttons = () => ev(`[...document.querySelectorAll('#moves button .label')].map((b) => b.textContent.trim())`);
     const idle = () => ev(`(async () => {
@@ -100,6 +116,20 @@ async function main() {
       check(await idle(), 'the page finishes the move');
     };
     const logCount = () => ev(`Number(document.querySelector('#log-count').textContent)`);
+    // Keyboard: focus an element, then press Enter as a real key event (not a scripted click).
+    const enter = async (focusExpr) => {
+      check(await ev(`(() => { const x = ${focusExpr}; if (!x) return false; x.focus(); return document.activeElement === x; })()`),
+        `${focusExpr} can take focus`);
+      const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      await sleep(20);
+      check(await idle(), `the page finishes Enter on ${focusExpr}`);
+    };
+    const focused = () => ev(`(() => { const a = document.activeElement;
+      if (!a || a === document.body) return 'body';
+      if (a.closest('#moves') && a.matches('button')) return 'move ' + [...document.querySelectorAll('#moves button')].indexOf(a);
+      return a.id ? '#' + a.id : a.tagName.toLowerCase(); })()`);
 
     const ready = await ev(`(async () => {
       for (let i = 0; i < 300 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 50));
@@ -107,6 +137,7 @@ async function main() {
       try { await window.softlockReady; return 'ok'; } catch (e) { return 'softlockReady rejected: ' + e.message; }
     })()`);
     check(ready === 'ok', `page ready (${ready}); #error: ${await text('#error').catch(() => '?')}`);
+    check(await focused() === 'body', `loading the page takes no focus (got ${await focused()})`);
 
     // 1. the first level, broken version, at the start
     check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the broken version is selected');
@@ -133,6 +164,14 @@ async function main() {
     b = await buttons();
     check(b.length === 1, `one move button after two undos (got ${JSON.stringify(b)})`);
     check(await text('#status') === 'Moves: 0', `status 'Moves: 0' after two undos (got '${await text('#status')}')`);
+
+    // keyboard focus survives an action: Enter on a move, then on Undo, lands on the first move
+    await enter(`document.querySelector('#moves button')`);
+    check(await text('#status') === 'Moves: 1', `Enter on a move makes it (got '${await text('#status')}')`);
+    check(await focused() === 'move 0', `after a move, focus is on the first move (got ${await focused()})`);
+    await enter(`document.querySelector('#undo')`);
+    check(await text('#status') === 'Moves: 0', `Enter on Undo undoes (got '${await text('#status')}')`);
+    check(await focused() === 'move 0', `after Undo, focus is on the first move (got ${await focused()})`);
 
     // 4. two clicks on the same button in one task count once
     await ev(`(() => { const b = document.querySelector('#moves button'); b.click(); b.click(); })()`);
@@ -187,8 +226,10 @@ async function main() {
     const STUCK = 'You are stuck: the goal cannot be reached from here.';
 
     await pickVersion('broken');
-    // check 1: verdict, findings, trap room
-    await press('#check');
+    // check 1: verdict, findings, trap room (Check level by keyboard: it disables itself, so
+    // focus moves on to the next control, Show walkthrough)
+    await enter(`document.querySelector('#check')`);
+    check(await focused() === '#walkthrough', `after Check level, focus is on Show walkthrough (got ${await focused()})`);
     check(await text('#verdict') === 'SOFTLOCK — 2 trap states, 1 fatal move', `verdict (got '${await text('#verdict')}')`);
     const findings = await text('#findings');
     check(findings.includes('Fatal move: open kitchen->cellar'), `findings name the fatal move (got '${findings}')`);
@@ -265,20 +306,77 @@ async function main() {
     await bare.ready;
     await page.send('Page.navigate', { url: `http://127.0.0.1:${PORT + 1}/` });
     await sleep(300);
-    const settled = await ev(`(async () => {
-      for (let i = 0; i < 200 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 25));
-      if (!window.softlockReady) return 'softlockReady never appeared';
-      const r = await Promise.race([
-        window.softlockReady.then(() => 'resolved', () => 'rejected'),
-        new Promise((r) => setTimeout(() => r('pending after 10 s'), 10000)),
-      ]);
-      return r;
-    })()`);
+    const settled = await settle();
     check(settled === 'rejected', `without vendor/ softlockReady rejects (got '${settled}')`);
     const bareError = await text('#error');
     check(bareError.includes('cannot load') && await ev(`!document.querySelector('#error').hidden`),
       `without vendor/ #error says what failed (got '${bareError}')`);
     check(await ev(`document.querySelector('main').getAttribute('aria-busy') === 'false'`), 'without vendor/ the page is not busy');
+
+    // 8. a site whose wasm file is missing says so in #error and is not left busy
+    const wasmDir = join(ROOT, '.tmp', 'smoke-site-without-wasm');
+    extraDirs.push(wasmDir);
+    copySite(wasmDir, (src) => !src.endsWith('relate_bg.wasm'));
+    check(!existsSync(join(wasmDir, 'vendor', 'relate-wasm', 'relate_bg.wasm'))
+      && existsSync(join(wasmDir, 'vendor', 'relate-wasm', 'relate.js')), 'copied web/ without the wasm file');
+    const noWasm = startServer(PORT + 2, wasmDir);
+    extraServers.push(noWasm);
+    await noWasm.ready;
+    await page.send('Page.navigate', { url: `http://127.0.0.1:${PORT + 2}/` });
+    await sleep(300);
+    const wasmSettled = await settle();
+    check(wasmSettled === 'rejected', `without the wasm file softlockReady rejects (got '${wasmSettled}')`);
+    const wasmError = await text('#error');
+    check(wasmError.length > 0 && await ev(`!document.querySelector('#error').hidden`),
+      `without the wasm file #error says what failed (got '${wasmError}')`);
+    check(await ev(`document.querySelector('main').getAttribute('aria-busy') === 'false'`), 'without the wasm file the page is not busy');
+
+    // 9. markup in level data is shown as text: in a copy of the site, a move label and an
+    // exit's `requires` of the first level are replaced with an <img onerror>
+    const MARKUP = '<img src=x onerror=alert(1)>';
+    const markupDir = join(ROOT, '.tmp', 'smoke-site-with-markup');
+    extraDirs.push(markupDir);
+    copySite(markupDir, () => true);
+    const index = JSON.parse(readFileSync(join(markupDir, 'data', 'index.json'), 'utf8'));
+    const levelFile = join(markupDir, ...index.levels[0].broken.split('/'));
+    const level = JSON.parse(readFileSync(levelFile, 'utf8'));
+    let labels = 0;
+    for (const r of level.rels) {
+      if (r.t === 'MOVE' && r.p.label === 'take key in kitchen') {
+        r.p.label = MARKUP;
+        labels++;
+      }
+    }
+    const gate = level.nodes.find((n) => n.l.includes('Exit') && n.p.requires === 'key');
+    check(labels > 0 && gate, 'the copy has a move label and an exit requirement to replace');
+    gate.p.requires = MARKUP;
+    writeFileSync(levelFile, JSON.stringify(level));
+    const dialogs = [];
+    page.on((method, p) => {
+      if (method !== 'Page.javascriptDialogOpening') return;
+      dialogs.push(p.message);
+      page.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
+    });
+    const markup = startServer(PORT + 3, markupDir);
+    extraServers.push(markup);
+    await markup.ready;
+    await page.send('Page.navigate', { url: `http://127.0.0.1:${PORT + 3}/` });
+    await sleep(300);
+    const markupSettled = await settle();
+    check(markupSettled === 'resolved', `the page with markup in its data loads (${markupSettled}; #error: '${await text('#error')}')`);
+    b = await buttons();
+    check(b.includes(MARKUP), `the move label is shown literally (got ${JSON.stringify(b)})`);
+    const mapLabels = await ev(`[...document.querySelectorAll('#map text.lbl')].map((x) => x.textContent)`);
+    check(mapLabels.includes(MARKUP), `the exit requirement is shown literally on the map (got ${JSON.stringify(mapLabels)})`);
+    await press('#check');
+    await press('#walkthrough');
+    check((await text('#findings')).includes(MARKUP), `the findings show the move label literally (got '${await text('#findings')}')`);
+    check((await text('#walk')).includes(MARKUP), `the walkthrough shows the move label literally (got '${await text('#walk')}')`);
+    const imgs = await ev(`document.querySelectorAll('img').length`);
+    check(imgs === 0, `no img element was created (got ${imgs})`);
+    await sleep(100);
+    check(dialogs.length === 0, `no dialog opened (got ${JSON.stringify(dialogs)})`);
+    check(await text('#error') === '', `no error with markup in the data (got '${await text('#error')}')`);
 
     const version = page.product.split('/')[1] ?? page.product;
     console.log(`smoke: ok (${browser.name} ${version})`);
@@ -290,7 +388,9 @@ async function main() {
     if (page) await page.close();
     killTree(server.proc);
     if (bare) killTree(bare.proc);
+    for (const s of extraServers) killTree(s.proc);
     rmSync(bareDir, { recursive: true, force: true });
+    for (const d of extraDirs) rmSync(d, { recursive: true, force: true });
   }
 }
 
