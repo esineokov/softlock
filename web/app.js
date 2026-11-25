@@ -196,7 +196,7 @@ function renderRooms(target, state) {
   target.setAttribute('aria-label', `Room map. You are in ${state.room}.`);
 }
 
-function renderMoves(container, moves, state, checked, onPick) {
+function renderMoves(container, moves, checked, onPick) {
   const view = ++app.view;
   container.replaceChildren();
   if (moves.length === 0) {
@@ -208,7 +208,7 @@ function renderMoves(container, moves, state, checked, onPick) {
     b.type = 'button';
     b.disabled = app.busy;
     b.append(el('span', move.label, 'label'));
-    const badge = moveBadge(state, move, checked);
+    const badge = moveBadge(move, checked);
     if (badge) b.append(el('span', `⚠ ${badge}`, 'badge'));
     b.addEventListener('click', (ev) => {
       // a stale button (from before the last redraw) or the second click of a double click
@@ -246,7 +246,7 @@ function renderPlay() {
   ui.status.textContent = status.text;
   ui.status.dataset.kind = status.kind;
   renderRooms(ui.map, state);
-  renderMoves(ui.moves, moves, state, app.checked, (move) => act(() => show(applyMove(app.game, move))));
+  renderMoves(ui.moves, moves, app.checked, (move) => act(() => show(applyMove(app.game, move))));
   renderLog();
 }
 

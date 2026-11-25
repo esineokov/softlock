@@ -27,7 +27,7 @@ from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
 from softlock.suggest import find_fixes
-from softlock.web import stale_files, write_site
+from softlock.web import orphan_files, remove_orphans, render_site, stale_files, write_files
 
 EXPECT_FILE = "expected.yaml"
 
@@ -370,21 +370,30 @@ def cmd_suggest(args: argparse.Namespace) -> int:
 def cmd_web(args: argparse.Namespace) -> int:
     levels, broken, out = Path(args.levels), Path(args.broken), Path(args.out)
     try:
+        files = render_site(levels, broken)
         if args.check:
-            stale = stale_files(levels, broken, out)
-            if not stale:
+            stale = stale_files(files, out)
+            orphans = orphan_files(files, out)
+            if not stale and not orphans:
                 print("web: up to date")
                 return 0
             for p in stale:
                 print(f"STALE {p}")
+            for p in orphans:
+                print(f"ORPHAN {p}")
             print("run: softlock web")
             return 1
-        written = write_site(levels, broken, out)
+        written = write_files(files, out)
+        removed, kept = remove_orphans(files, out)
     except (LevelError, ValueError) as e:
         return _error(e)
     except OSError as e:
         return _error(f"{e.filename or out}: {e.strerror or e}")
     print(f"wrote {len(written)} files to {out}")
+    if removed:
+        print(f"removed {len(removed)} orphan file{'' if len(removed) == 1 else 's'} from {out / 'data'}")
+    for p in kept:
+        print(f"ORPHAN {p} (not written by softlock web; not removed)")
     return 0
 
 

@@ -14,11 +14,10 @@ export const QUERIES = Object.freeze({
   "Q_SHORTEST": "MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(g:State {goal: true}))\nRETURN [m IN relationships(p) | m.label] AS steps ORDER BY length(p) LIMIT 1",
   "Q_PATH_TO_STATE": "MATCH p = shortestPath((s:State {start: true})-[:MOVE*]->(t:State {id: $id}))\nRETURN [m IN relationships(p) | m.label] AS steps",
   "Q_PIC_ROOMS": "MATCH (r:Room)\nOPTIONAL MATCH (i:Item)-[:LIES_IN]->(r)\nRETURN r.name AS name, collect(i.name) AS items ORDER BY name",
-  "Q_PIC_EXITS": "MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)\nRETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.door AS door\nORDER BY id",
   "Q_PIC_GOAL": "MATCH (:Goal)-[:IN_ROOM]->(r:Room) RETURN r.name AS room",
   "Q_PIC_INVENTORY": "MATCH (l:Level) RETURN l.inventory AS inventory",
   "Q_WEB_STATE": "MATCH (s:State {id: $id})\nRETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags, s.goal AS goal, s.winnable AS winnable",
-  "Q_WEB_MOVES": "MATCH (:State {id: $id})-[m:MOVE]->(b:State)\nRETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref, b.winnable AS dst_winnable\nORDER BY label, dst",
+  "Q_WEB_MOVES": "MATCH (a:State {id: $id})-[m:MOVE]->(b:State)\nRETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref,\n       CASE WHEN a.winnable = true AND b.winnable IS NULL THEN true ELSE false END AS fatal\nORDER BY label, dst",
   "Q_WEB_TRAP_ROOMS": "MATCH (s:State)-[:IN]->(r:Room)\nWITH r.name AS name, count(s) AS n, sum(CASE WHEN s.winnable IS NULL THEN 1 ELSE 0 END) AS t\nWHERE t = n RETURN name ORDER BY name",
   "Q_WEB_ITEMS": "MATCH (i:Item)-[:LIES_IN]->(r:Room)\nRETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id",
   "Q_WEB_EXITS": "MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)\nRETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage\nORDER BY id"

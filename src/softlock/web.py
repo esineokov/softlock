@@ -26,9 +26,12 @@ Q_WEB_STATE = """\
 MATCH (s:State {id: $id})
 RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags, s.goal AS goal, s.winnable AS winnable"""
 
+# The moves out of one state. `fatal` is the condition of Q_FATAL_MOVES (a winnable state, a
+# destination that is not); it is false for every move until the states are marked.
 Q_WEB_MOVES = """\
-MATCH (:State {id: $id})-[m:MOVE]->(b:State)
-RETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref, b.winnable AS dst_winnable
+MATCH (a:State {id: $id})-[m:MOVE]->(b:State)
+RETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref,
+       CASE WHEN a.winnable = true AND b.winnable IS NULL THEN true ELSE false END AS fatal
 ORDER BY label, dst"""
 
 # Rooms in which every reachable state is a trap.
@@ -62,7 +65,6 @@ QUERIES: dict[str, str] = {
     "Q_SHORTEST": Q_SHORTEST,
     "Q_PATH_TO_STATE": Q_PATH_TO_STATE,
     "Q_PIC_ROOMS": Q_PIC_ROOMS,
-    "Q_PIC_EXITS": Q_PIC_EXITS,
     "Q_PIC_GOAL": Q_PIC_GOAL,
     "Q_PIC_INVENTORY": Q_PIC_INVENTORY,
     "Q_WEB_STATE": Q_WEB_STATE,
@@ -140,7 +142,7 @@ def _load_set(folder: Path) -> dict[str, Level]:
 
 
 def _file_bytes(obj: object) -> bytes:
-    return (json.dumps(obj, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    return (_json(obj) + "\n").encode("utf-8")
 
 
 def render_site(levels: Path, broken: Path) -> dict[str, bytes]:
@@ -153,12 +155,12 @@ def render_site(levels: Path, broken: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {"queries.js": render_queries_js().encode("utf-8")}
     entries: list[tuple[int, dict]] = []
     for name, level in fixed.items():
-        g = export_graph(level, levels.name)
+        g = export_graph(level, "levels")
         files[f"data/levels/{name}.json"] = _file_bytes(g)
         entry = {"name": name, "fixed": f"data/levels/{name}.json", "broken": None,
                  "states": {"fixed": g["states"]}}
         if name in bad:
-            b = export_graph(bad[name], broken.name)
+            b = export_graph(bad[name], "levels-broken")
             files[f"data/levels-broken/{name}.json"] = _file_bytes(b)
             entry["broken"] = f"data/levels-broken/{name}.json"
             entry["states"]["broken"] = b["states"]
@@ -168,9 +170,17 @@ def render_site(levels: Path, broken: Path) -> dict[str, bytes]:
     return files
 
 
+# `softlock web` (write mode) deletes orphan level files in these folders of `<out>/data/` only.
+PRUNED = ("levels", "levels-broken")
+
+
 def write_site(levels: Path, broken: Path, out: Path) -> list[Path]:
+    return write_files(render_site(levels, broken), out)
+
+
+def write_files(files: dict[str, bytes], out: Path) -> list[Path]:
     written = []
-    for rel, data in render_site(levels, broken).items():
+    for rel, data in files.items():
         target = out / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
@@ -178,11 +188,35 @@ def write_site(levels: Path, broken: Path, out: Path) -> list[Path]:
     return written
 
 
-def stale_files(levels: Path, broken: Path, out: Path) -> list[Path]:
-    """Files that are missing from `out` or differ from what `softlock web` would write."""
+def stale_files(files: dict[str, bytes], out: Path) -> list[Path]:
+    """Files that are missing from `out` or differ from `files` (the output of render_site)."""
     stale = []
-    for rel, data in render_site(levels, broken).items():
+    for rel, data in files.items():
         target = out / rel
         if not target.is_file() or target.read_bytes() != data:
             stale.append(target)
     return stale
+
+
+def orphan_files(files: dict[str, bytes], out: Path) -> list[Path]:
+    """Files under `<out>/data/` that `softlock web` would not write (for example a renamed level)."""
+    data = out / "data"
+    if not data.is_dir():
+        return []
+    expected = {(out / rel).resolve() for rel in files}
+    return sorted(p for p in data.rglob("*") if p.is_file() and p.resolve() not in expected)
+
+
+def remove_orphans(files: dict[str, bytes], out: Path) -> tuple[list[Path], list[Path]]:
+    """Deletes the orphan `.json` files in `<out>/data/levels` and `<out>/data/levels-broken`.
+
+    Returns (removed, kept): every other orphan is left alone and returned as kept."""
+    folders = {(out / "data" / name).resolve() for name in PRUNED}
+    removed, kept = [], []
+    for p in orphan_files(files, out):
+        if p.suffix == ".json" and p.parent.resolve() in folders:
+            p.unlink()
+            removed.append(p)
+        else:
+            kept.append(p)
+    return removed, kept

@@ -39,8 +39,10 @@ export function statusLine(state, moves, game, checked) {
   return { kind: 'playing', text: `Moves: ${n}` };
 }
 
-export function moveBadge(state, move, checked) {
-  return checked && state.winnable === true && move.dst_winnable !== true ? 'leads into a trap' : null;
+// `fatal` is a column of Q_WEB_MOVES (the condition of Q_FATAL_MOVES); no state is marked
+// before Check level, so the badge waits for it.
+export function moveBadge(move, checked) {
+  return checked && move.fatal === true ? 'leads into a trap' : null;
 }
 
 export function verdictLine(report) {

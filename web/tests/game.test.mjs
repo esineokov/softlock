@@ -6,7 +6,7 @@ import {
   verdictLine, fatalGroups, fatalText, fatalNote, warningLines, walkthroughText, itemsLeft, mapGeometry,
 } from '../game.js';
 
-const mv = (dst, label = 'go') => ({ dst, kind: 'exit', label, ref: label, dst_winnable: true });
+const mv = (dst, label = 'go') => ({ dst, kind: 'exit', label, ref: label, fatal: false });
 const st = (over = {}) => ({ id: 0, room: 'a', inv: [], flags: [], goal: false, winnable: true, ...over });
 
 test('newGame, applyMove, undo, restart, moveCount', () => {
@@ -51,12 +51,12 @@ test('statusLine returns to Moves: N after undo from a checked stuck state', () 
   assert.deepEqual(statusLine(st(), [mv(2)], undo(g2), true), { kind: 'playing', text: 'Moves: 1' });
 });
 
-test('moveBadge', () => {
-  const bad = { ...mv(1), dst_winnable: null };
-  assert.equal(moveBadge(st(), bad, true), 'leads into a trap');
-  assert.equal(moveBadge(st(), bad, false), null);
-  assert.equal(moveBadge(st(), mv(1), true), null);
-  assert.equal(moveBadge(st({ winnable: null }), bad, true), null);
+test('moveBadge reads the fatal column of Q_WEB_MOVES, only after Check level', () => {
+  const bad = { ...mv(1), fatal: true };
+  assert.equal(moveBadge(bad, true), 'leads into a trap');
+  assert.equal(moveBadge(bad, false), null);
+  assert.equal(moveBadge(mv(1), true), null);
+  assert.equal(moveBadge({ ...mv(1), fatal: null }, true), null);
 });
 
 const rep = (over = {}) => ({
@@ -119,7 +119,7 @@ test('itemsLeft: taken items leave their room; undo and restart put them back', 
     { id: 'hall/key#1', name: 'key', room: 'hall' },
     { id: 'pantry/key#0', name: 'key', room: 'pantry' },
   ];
-  const take = (ref, dst) => ({ dst, kind: 'take', label: 'take key in hall', ref, dst_winnable: true });
+  const take = (ref, dst) => ({ dst, kind: 'take', label: 'take key in hall', ref, fatal: false });
   const g0 = newGame(0);
   const g1 = applyMove(g0, take('hall/key#0', 1));
   const g2 = applyMove(g1, mv(2, 'go hall->kitchen'));

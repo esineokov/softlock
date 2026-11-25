@@ -40,6 +40,16 @@ test('moves from the start state', async () => {
   assert.equal(engine.state(engine.startId()).room, 'kitchen');
 });
 
+test('the fatal column of the moves is false until check() marks the states', async () => {
+  const engine = await nodeEngine();
+  engine.load(BROKEN);
+  const afterTake = engine.moves(engine.startId())[0].dst;
+  assert.ok(engine.moves(afterTake).every((m) => m.fatal === false));
+  engine.check();
+  const fatal = engine.moves(afterTake).filter((m) => m.fatal === true).map((m) => m.label);
+  assert.deepEqual(fatal, ['open kitchen->cellar']);
+});
+
 test('a second load starts from a fresh database and a fresh log', async () => {
   const engine = await nodeEngine();
   engine.load(BROKEN);
