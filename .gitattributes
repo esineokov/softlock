@@ -1,3 +1,6 @@
 # Relate stores must stay byte-exact: CRLF conversion breaks the lock files.
 stores/** -text
 stores/**/graph.json diff=json
+web/data/** -text
+web/queries.js -text
+web/vendor/** -text

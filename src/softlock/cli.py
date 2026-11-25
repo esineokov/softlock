@@ -1,4 +1,4 @@
-"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect`, `suggest` and `bench`."""
+"""Command line: `softlock build`, `check`, `solve`, `explain`, `picture`, `bisect`, `suggest`, `web` and `bench`."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
 from softlock.suggest import find_fixes
+from softlock.web import stale_files, write_site
 
 EXPECT_FILE = "expected.yaml"
 
@@ -362,6 +363,27 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_web(args: argparse.Namespace) -> int:
+    levels, broken, out = Path(args.levels), Path(args.broken), Path(args.out)
+    try:
+        if args.check:
+            stale = stale_files(levels, broken, out)
+            if not stale:
+                print("web: up to date")
+                return 0
+            for p in stale:
+                print(f"STALE {p}")
+            print("run: softlock web")
+            return 1
+        written = write_site(levels, broken, out)
+    except (LevelError, ValueError) as e:
+        return _error(e)
+    except OSError as e:
+        return _error(f"{e.filename or out}: {e.strerror or e}")
+    print(f"wrote {len(written)} files to {out}")
+    return 0
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     try:
         started = time.perf_counter()
@@ -450,6 +472,13 @@ def main(argv: list[str] | None = None) -> int:
     sg = sub.add_parser("suggest", help="list single edits after which the level has no softlock")
     sg.add_argument("level", help="a level file")
     sg.set_defaults(func=cmd_suggest)
+
+    w = sub.add_parser("web", help="write the data and queries for the browser page")
+    w.add_argument("--levels", default="levels", help="folder of fixed levels (default: levels)")
+    w.add_argument("--broken", default="levels-broken", help="folder of broken levels (default: levels-broken)")
+    w.add_argument("--out", default="web", help="where the site data goes (default: web)")
+    w.add_argument("--check", action="store_true", help="write nothing; fail if the files on disk are stale")
+    w.set_defaults(func=cmd_web)
 
     n = sub.add_parser("bench", help="compare naive checks with SoftLock on generated levels")
     n.add_argument("--count", type=_positive, default=200, help="number of levels (default: 200)")

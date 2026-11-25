@@ -116,14 +116,15 @@ def _loop(x: float, y: float, r: float):
     return d, head, (x, y - r * 2.7)
 
 
-def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> str:
-    rooms = [(r["name"], sorted(r["items"])) for r in db.execute(Q_PIC_ROOMS).fetchall()]
-    exits = db.execute(Q_PIC_EXITS).fetchall()
+def room_layout(rooms: list[str], exits: list[tuple[str, str]], start: str) -> dict[str, tuple[int, int]]:
+    """Room -> (column, row). The column is the distance from `start` in exits (a plain BFS,
+    since this is drawing, not a conclusion); rooms nothing leads to go in the column after the
+    deepest one. The row is the order of `rooms` within its column."""
     adj: dict[str, list[str]] = defaultdict(list)
-    for e in exits:
-        adj[e["src"]].append(e["dst"])
-    depth = {start_room: 0}
-    queue = deque([start_room])
+    for src, dst in exits:
+        adj[src].append(dst)
+    depth = {start: 0}
+    queue = deque([start])
     while queue:
         cur = queue.popleft()
         for nxt in adj[cur]:
@@ -131,13 +132,23 @@ def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> s
                 depth[nxt] = depth[cur] + 1
                 queue.append(nxt)
     unreachable = max(depth.values()) + 1
-    columns: dict[int, list[str]] = defaultdict(list)
-    for n, _ in rooms:
-        columns[depth.get(n, unreachable)].append(n)
+    fill: dict[int, int] = defaultdict(int)
+    pos: dict[str, tuple[int, int]] = {}
+    for n in rooms:
+        c = depth.get(n, unreachable)
+        pos[n] = (c, fill[c])
+        fill[c] += 1
+    return pos
+
+
+def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> str:
+    rooms = [(r["name"], sorted(r["items"])) for r in db.execute(Q_PIC_ROOMS).fetchall()]
+    exits = db.execute(Q_PIC_EXITS).fetchall()
+    cells = room_layout([n for n, _ in rooms], [(e["src"], e["dst"]) for e in exits], start_room)
     bw, bh, cw, rh = 130, 54, 230, 110
-    pos = {n: (30 + c * cw, 30 + i * rh) for c, col in columns.items() for i, n in enumerate(col)}
-    width = 60 + bw + max(columns) * cw
-    height = 60 + bh + (max(len(c) for c in columns.values()) - 1) * rh
+    pos = {n: (30 + c * cw, 30 + i * rh) for n, (c, i) in cells.items()}
+    width = 60 + bw + max(c for c, _ in cells.values()) * cw
+    height = 60 + bh + (max(i for _, i in cells.values())) * rh
 
     parts = [f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" '
              f'aria-label="Room map" xmlns="http://www.w3.org/2000/svg">']
