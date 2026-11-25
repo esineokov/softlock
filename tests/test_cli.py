@@ -187,6 +187,30 @@ def test_serve_port_in_use_is_exit_2(tmp_path, capsys):
     assert capsys.readouterr().err.strip() == f"error: port {port} is in use"
 
 
+def _refused(error):
+    def server(*args, **kwargs):
+        raise error
+    return server
+
+
+def test_serve_port_not_permitted_is_exit_2(tmp_path, monkeypatch, capsys):
+    import errno
+    import os
+
+    from softlock import cli
+    (tmp_path / "index.html").write_text("x")
+    errors = [OSError(errno.EACCES, "Permission denied")]
+    if os.name == "nt":
+        errors.append(OSError(None, "An attempt was made to access a socket in a way forbidden", None, 10013))
+    for error in errors:
+        monkeypatch.setattr(cli, "_SiteServer", _refused(error))
+        assert main(["serve", "--dir", str(tmp_path), "--port", "80"]) == 2
+        assert capsys.readouterr().err.strip() == "error: port 80 cannot be used (in use or not permitted)"
+    monkeypatch.setattr(cli, "_SiteServer", _refused(OSError(errno.EADDRINUSE, "Address already in use")))
+    assert main(["serve", "--dir", str(tmp_path), "--port", "80"]) == 2
+    assert capsys.readouterr().err.strip() == "error: port 80 is in use"
+
+
 def test_serve_ctrl_c_is_exit_0(tmp_path, monkeypatch, capsys):
     import http.server
 

@@ -433,8 +433,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     try:
         server = _SiteServer(("127.0.0.1", args.port), handler)
     except OSError as e:
-        if e.errno in (errno.EADDRINUSE, errno.EACCES) or getattr(e, "winerror", None) in (10048, 10013):
+        winerror = getattr(e, "winerror", None)
+        if e.errno == errno.EADDRINUSE or winerror == 10048:
             return _error(f"port {args.port} is in use")
+        # EACCES / WSAEACCES: taken exclusively by another program, reserved, or not allowed
+        if e.errno == errno.EACCES or winerror == 10013:
+            return _error(f"port {args.port} cannot be used (in use or not permitted)")
         return _error(f"cannot listen on port {args.port}: {e.strerror or e}")
     port = server.server_address[1]
     print(f"serving {site} at http://127.0.0.1:{port}/ (Ctrl-C to stop)", flush=True)
