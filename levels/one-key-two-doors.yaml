@@ -2,7 +2,7 @@ name: one-key-two-doors
 start: kitchen
 goal: {room: garden}
 rooms:
-  kitchen: {items: [key, key]}
+  kitchen: {items: [key]}
   cellar: {}
   garden: {}
 exits:
