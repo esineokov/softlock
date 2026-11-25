@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   newGame, applyMove, undo, restart, moveCount, statusLine, moveBadge,
-  verdictLine, fatalGroups, fatalText, warningLines, mapGeometry,
+  verdictLine, fatalGroups, fatalText, fatalNote, warningLines, walkthroughText, itemsLeft, mapGeometry,
 } from '../game.js';
 
 const mv = (dst, label = 'go') => ({ dst, kind: 'exit', label, ref: label, dst_winnable: true });
@@ -13,12 +13,12 @@ test('newGame, applyMove, undo, restart, moveCount', () => {
   const g0 = newGame(0);
   assert.deepEqual(g0, { current: 0, history: [] });
   const g1 = applyMove(g0, mv(3, 'open door'));
-  assert.deepEqual(g1, { current: 3, history: [{ from: 0, label: 'open door' }] });
+  assert.deepEqual(g1, { current: 3, history: [{ from: 0, label: 'open door', kind: 'exit', ref: 'open door' }] });
   assert.deepEqual(g0, { current: 0, history: [] }, 'argument not mutated');
   const g2 = applyMove(g1, mv(5, 'take key'));
   assert.equal(moveCount(g2), 2);
   assert.deepEqual(undo(g2), g1);
-  assert.deepEqual(g1.history, [{ from: 0, label: 'open door' }]);
+  assert.deepEqual(g1.history, [{ from: 0, label: 'open door', kind: 'exit', ref: 'open door' }]);
   assert.deepEqual(restart(g2), g0);
   assert.equal(moveCount(g0), 0);
 });
@@ -100,6 +100,52 @@ test('fatalText and warningLines', () => {
   ]);
 });
 
+test('fatalNote: the CLI wording, only for more than one situation', () => {
+  assert.equal(fatalNote(1), '');
+  assert.equal(fatalNote(6), '  (fatal in 6 different situations; the shortest is shown)');
+});
+
+test('walkthroughText', () => {
+  assert.deepEqual(walkthroughText(rep({ walkthrough: ['a', 'b'] })), { heading: 'One way to win (2 moves)', steps: ['a', 'b'] });
+  assert.equal(walkthroughText(rep({ verdict: 'OK', walkthrough: ['a'] })).heading, 'One way to win (1 move)');
+  assert.deepEqual(walkthroughText(rep({ walkthrough: [] })), { heading: 'You start at the goal.', steps: [] });
+  assert.deepEqual(walkthroughText(rep({ verdict: 'UNBEATABLE', walkthrough: null })),
+    { heading: 'There is no walkthrough: the goal cannot be reached.', steps: [] });
+});
+
+test('itemsLeft: taken items leave their room; undo and restart put them back', () => {
+  const items = [
+    { id: 'hall/key#0', name: 'key', room: 'hall' },
+    { id: 'hall/key#1', name: 'key', room: 'hall' },
+    { id: 'pantry/key#0', name: 'key', room: 'pantry' },
+  ];
+  const take = (ref, dst) => ({ dst, kind: 'take', label: 'take key in hall', ref, dst_winnable: true });
+  const g0 = newGame(0);
+  const g1 = applyMove(g0, take('hall/key#0', 1));
+  const g2 = applyMove(g1, mv(2, 'go hall->kitchen'));
+  assert.deepEqual(itemsLeft(items, g0), items);
+  assert.deepEqual(itemsLeft(items, g2).map((i) => i.id), ['hall/key#1', 'pantry/key#0']);
+  assert.deepEqual(itemsLeft(items, undo(undo(g2))), items);
+  assert.deepEqual(itemsLeft(items, restart(g2)), items);
+  assert.equal(items.length, 3, 'argument not mutated');
+});
+
+test('mapGeometry: the two directions of a passage are one line with two heads', () => {
+  const g = mapGeometry({ a: [0, 0], b: [1, 0], c: [1, 1] }, [
+    { id: 'a->b', src: 'a', dst: 'b', requires: 'true', passage: 'a<->b' },
+    { id: 'a->c', src: 'a', dst: 'c', requires: 'key', passage: null },
+    { id: 'b->a', src: 'b', dst: 'a', requires: 'true', passage: 'a<->b' },
+  ]);
+  assert.equal(g.edges.length, 2);
+  const [ab, ac] = g.edges;
+  assert.deepEqual(ab.ids, ['a->b', 'b->a']);
+  assert.equal(ab.id, 'a<->b');
+  assert.ok(ab.both && ab.head.length > 0 && ab.tail.length > 0 && ab.head !== ab.tail);
+  assert.deepEqual(ac.ids, ['a->c']);
+  assert.equal(ac.both, false);
+  assert.equal(ac.tail, null);
+});
+
 test('mapGeometry for a three-room layout', () => {
   const layout = { kitchen: [0, 0], cellar: [1, 0], garden: [1, 1] };
   const exits = [
@@ -141,7 +187,8 @@ function exitsOf(graph) {
     if (!n.l.includes('Exit')) continue;
     const src = graph.rels.find((r) => r.t === 'HAS_EXIT' && r.b === n.i);
     const dst = graph.rels.find((r) => r.t === 'LEADS_TO' && r.a === n.i);
-    out.push({ id: n.p.id, src: byI.get(src.a).p.name, dst: byI.get(dst.b).p.name, requires: n.p.requires, door: n.p.door });
+    out.push({ id: n.p.id, src: byI.get(src.a).p.name, dst: byI.get(dst.b).p.name, requires: n.p.requires, door: n.p.door,
+      passage: n.p.passage ?? null });
   }
   return out;
 }
@@ -161,7 +208,7 @@ for (const name of ['one-key-two-doors', 'the-manor', 'the-well']) {
     const graph = read('levels-broken', name);
     const exits = exitsOf(graph);
     assert.ok(exits.length > 0);
-    const g = mapGeometry(graph.layout, exits);
+    const g = mapGeometry(graph.layout, exits.map(({ passage, ...e }) => e)); // one line per exit
     assert.equal(g.edges.length, exits.length);
     g.edges.forEach((e, i) => {
       if (exits[i].src === exits[i].dst) return;
@@ -177,3 +224,27 @@ for (const name of ['one-key-two-doors', 'the-manor', 'the-well']) {
     assert.equal(new Set(ds).size, ds.length, 'no two edges coincide');
   });
 }
+
+test('mapGeometry the-manor: five passages merged, no merged line through an unrelated box', () => {
+  const graph = read('levels-broken', 'the-manor');
+  const exits = exitsOf(graph).sort((a, b) => (a.id < b.id ? -1 : 1));
+  assert.equal(exits.length, 18);
+  const g = mapGeometry(graph.layout, exits);
+  assert.equal(g.edges.length, 13);
+  const merged = g.edges.filter((e) => e.both);
+  assert.equal(merged.length, 5);
+  assert.ok(merged.some((e) => e.id === 'hall<->kitchen' && e.ids.length === 2));
+  for (const e of merged) {
+    const pts = sampleQuad(e.d);
+    assert.ok(pts, `edge ${e.id} is a single quadratic`);
+    for (const r of g.rooms) {
+      if (r.name === e.src || r.name === e.dst) continue;
+      assert.ok(!pts.some(([x, y]) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h), `edge ${e.id} crosses room ${r.name}`);
+    }
+  }
+  assert.equal(new Set(g.edges.map((e) => e.d)).size, g.edges.length, 'no two edges coincide');
+  // the key label of library->gallery does not sit on the kitchen<->pantry line
+  const lg = g.edges.find((e) => e.id === 'library->gallery');
+  const kp = sampleQuad(g.edges.find((e) => e.id === 'kitchen<->pantry').d);
+  assert.ok(!kp.some(([x, y]) => Math.abs(x - lg.label.x) < 20 && Math.abs(y - (lg.label.y - 4)) < 8), 'label clear of the passage');
+});

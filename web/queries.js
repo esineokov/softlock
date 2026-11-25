@@ -19,5 +19,7 @@ export const QUERIES = Object.freeze({
   "Q_PIC_INVENTORY": "MATCH (l:Level) RETURN l.inventory AS inventory",
   "Q_WEB_STATE": "MATCH (s:State {id: $id})\nRETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags, s.goal AS goal, s.winnable AS winnable",
   "Q_WEB_MOVES": "MATCH (:State {id: $id})-[m:MOVE]->(b:State)\nRETURN b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref, b.winnable AS dst_winnable\nORDER BY label, dst",
-  "Q_WEB_TRAP_ROOMS": "MATCH (s:State)-[:IN]->(r:Room)\nWITH r.name AS name, count(s) AS n, sum(CASE WHEN s.winnable IS NULL THEN 1 ELSE 0 END) AS t\nWHERE t = n RETURN name ORDER BY name"
+  "Q_WEB_TRAP_ROOMS": "MATCH (s:State)-[:IN]->(r:Room)\nWITH r.name AS name, count(s) AS n, sum(CASE WHEN s.winnable IS NULL THEN 1 ELSE 0 END) AS t\nWHERE t = n RETURN name ORDER BY name",
+  "Q_WEB_ITEMS": "MATCH (i:Item)-[:LIES_IN]->(r:Room)\nRETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id",
+  "Q_WEB_EXITS": "MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)\nRETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage\nORDER BY id"
 });

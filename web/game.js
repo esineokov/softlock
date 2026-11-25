@@ -9,7 +9,7 @@ export const newGame = (startId) => ({ current: startId, history: [] });
 
 export const applyMove = (game, move) => ({
   current: move.dst,
-  history: [...game.history, { from: game.current, label: move.label }],
+  history: [...game.history, { from: game.current, label: move.label, kind: move.kind, ref: move.ref }],
 });
 
 export function undo(game) {
@@ -21,6 +21,13 @@ export function undo(game) {
 export const restart = (game) => newGame(game.history.length ? game.history[0].from : game.current);
 
 export const moveCount = (game) => game.history.length;
+
+// The items still lying in their rooms: those the player's own `take` moves have not picked
+// up (a take move's ref is the Item id). Bookkeeping of the history, not a graph search.
+export function itemsLeft(items, game) {
+  const taken = new Set(game.history.filter((h) => h.kind === 'take').map((h) => h.ref));
+  return items.filter((i) => !taken.has(i.id));
+}
 
 export function statusLine(state, moves, game, checked) {
   const n = moveCount(game);
@@ -66,6 +73,17 @@ export function fatalText(f) {
   return [`Fatal move: ${f.label}`, `  how to get there: ${how}`, `  why: ${f.reason == null ? '(not computed)' : f.reason}`];
 }
 
+// Same wording as softlock.report.render after a `Fatal move:` line.
+export const fatalNote = (count) => (count > 1 ? `  (fatal in ${count} different situations; the shortest is shown)` : '');
+
+export function walkthroughText(report) {
+  if (report.verdict === 'UNBEATABLE' || report.walkthrough == null) {
+    return { heading: 'There is no walkthrough: the goal cannot be reached.', steps: [] };
+  }
+  if (report.walkthrough.length === 0) return { heading: 'You start at the goal.', steps: [] };
+  return { heading: `One way to win (${plural(report.walkthrough.length, 'move')})`, steps: [...report.walkthrough] };
+}
+
 export function warningLines(report) {
   return [
     ...report.deadRooms.map((x) => `Warning: room '${x}' is never reachable`),
@@ -90,14 +108,17 @@ function arrowHead(bx, by, ux, uy) {
 }
 
 // A quadratic curve between two box centres with a sideways bend, trimmed to the box borders.
-function curve(ax, ay, bx, by, bend) {
+// With `both`, the start gets an arrowhead too (`tail`).
+function curve(ax, ay, bx, by, bend, both = false) {
   const dx = bx - ax, dy = by - ay;
   const length = Math.hypot(dx, dy) || 1;
   const cx = (ax + bx) / 2 - (dy / length) * bend, cy = (ay + by) / 2 + (dx / length) * bend;
   const sx = cx - ax, sy = cy - ay, ex = bx - cx, ey = by - cy;
   const sn = Math.hypot(sx, sy) || 1, en = Math.hypot(ex, ey) || 1;
   const t1 = borderDist(sx / sn, sy / sn), t2 = borderDist(ex / en, ey / en);
-  const p0 = [ax + (sx / sn) * t1, ay + (sy / sn) * t1];
+  const vx = sx / sn, vy = sy / sn;
+  const start = [ax + vx * t1, ay + vy * t1];
+  const p0 = both ? [start[0] + vx * HEAD * 0.8, start[1] + vy * HEAD * 0.8] : start;
   const tip = [bx - (ex / en) * t2, by - (ey / en) * t2];
   const ux = ex / en, uy = ey / en;
   const p1 = [tip[0] - ux * HEAD * 0.8, tip[1] - uy * HEAD * 0.8];
@@ -105,8 +126,27 @@ function curve(ax, ay, bx, by, bend) {
     p0, c: [cx, cy], p1,
     d: `M${num(p0[0])},${num(p0[1])} Q${num(cx)},${num(cy)} ${num(p1[0])},${num(p1[1])}`,
     head: arrowHead(tip[0], tip[1], ux, uy),
+    tail: both ? arrowHead(start[0], start[1], -vx, -vy) : null,
     label: { x: (ax + bx) / 4 + cx / 2, y: (ay + by) / 4 + cy / 2 },
+    // the label may slide along the curve between the box centres: at(t), t = 0.5 is `label`
+    at: (t) => {
+      const u = 1 - t;
+      return { x: u * u * ax + 2 * u * t * cx + t * t * bx, y: u * u * ay + 2 * u * t * cy + t * t * by };
+    },
   };
+}
+
+const samples = (cv) => Array.from({ length: 41 }, (_, i) => {
+  const t = i / 40, u = 1 - t;
+  return [u * u * cv.p0[0] + 2 * u * t * cv.c[0] + t * t * cv.p1[0], u * u * cv.p0[1] + 2 * u * t * cv.c[1] + t * t * cv.p1[1]];
+});
+
+// A label (about 40 x 16 px around its anchor) is clear when no other line and no room box is under it.
+const LABEL_DX = 22, LABEL_DY = 9;
+function labelClear(pt, others, rooms) {
+  const near = ([x, y]) => Math.abs(x - pt.x) < LABEL_DX && Math.abs(y - (pt.y - 4)) < LABEL_DY;
+  return !others.some((pts) => pts.some(near)) &&
+    !rooms.some((b) => pt.x + LABEL_DX > b.x && pt.x - LABEL_DX < b.x + b.w && pt.y + 4 > b.y && pt.y - 13 < b.y + b.h);
 }
 
 // How many sampled points of the curve fall inside a box other than the two it connects.
@@ -133,6 +173,31 @@ function loop(x, top, r) {
   };
 }
 
+// Pairs the two directions of each `both: true` exit (same `passage`, opposite ends) into one
+// line. Returns lines in the order of their first exit: {exits: [exit] or [there, back]}.
+function lines(exits) {
+  const out = [];
+  const open = new Map(); // passage -> lines with one direction still unpaired
+  for (const e of exits) {
+    if (e.passage != null && e.src !== e.dst) {
+      const waiting = open.get(e.passage) ?? [];
+      const i = waiting.findIndex((l) => l.exits[0].src === e.dst && l.exits[0].dst === e.src);
+      if (i >= 0) {
+        waiting[i].exits.push(e);
+        waiting.splice(i, 1);
+        continue;
+      }
+      const line = { exits: [e] };
+      waiting.push(line);
+      open.set(e.passage, waiting);
+      out.push(line);
+      continue;
+    }
+    out.push({ exits: [e] });
+  }
+  return out;
+}
+
 export function mapGeometry(layout, exits) {
   const names = Object.keys(layout);
   const rooms = names.map((name) => ({
@@ -142,28 +207,52 @@ export function mapGeometry(layout, exits) {
   const width = 2 * MARGIN + BW + Math.max(0, ...names.map((n) => layout[n][0])) * CW;
   const height = 2 * MARGIN + BH + Math.max(0, ...names.map((n) => layout[n][1])) * RH;
   const seen = new Map();
-  const edges = exits.map((e) => {
-    const key = `${e.src}\u0000${e.dst}`;
+  const bump = (key) => {
     const k = seen.get(key) || 0;
     seen.set(key, k + 1);
+    return k;
+  };
+  const edges = lines(exits).map(({ exits: group }) => {
+    const e = group[0];
+    const both = group.length === 2;
+    const base = { id: both ? e.passage : e.id, ids: group.map((x) => x.id), src: e.src, dst: e.dst, both };
+    const k = bump(`${e.src}\u0000${e.dst}`);
+    if (both) bump(`${e.dst}\u0000${e.src}`);
     const a = byName.get(e.src), b = byName.get(e.dst);
     if (e.src === e.dst) {
       const lp = loop(a.x + BW / 2, a.y, 10 + 4 * k);
-      return { id: e.id, src: e.src, dst: e.dst, ...lp };
+      return { ...base, ...lp, tail: null };
     }
     const ax = a.x + BW / 2, ay = a.y + BH / 2, bx = b.x + BW / 2, by = b.y + BH / 2;
     const others = rooms.filter((r) => r !== a && r !== b);
-    // Prefer the usual bend; if it runs through an unrelated box, try wider bends on both sides.
-    const base = 24 + 22 * k;
-    const candidates = [base, ...[0, 40, 80, 130, 190].flatMap((extra) => [-(base + extra), base + extra + 12])];
+    // Prefer the usual bend (for a passage both ways: a straight line); if it runs through an
+    // unrelated box, try wider bends on both sides.
+    const first = both ? 22 * k : 24 + 22 * k;
+    const wider = both ? 24 : 12;
+    const candidates = [first, ...[0, 40, 80, 130, 190].flatMap((extra) => [-(first + extra + (both ? 24 : 0)), first + extra + wider])];
     let best = null;
     for (const bend of candidates) {
-      const cv = curve(ax, ay, bx, by, bend);
+      const cv = curve(ax, ay, bx, by, bend, both);
       const score = crossings(cv, others);
       if (best === null || score < best.score) best = { cv, score };
       if (score === 0) break;
     }
-    return { id: e.id, src: e.src, dst: e.dst, d: best.cv.d, head: best.cv.head, label: best.cv.label };
+    return { ...base, d: best.cv.d, head: best.cv.head, tail: best.cv.tail, label: best.cv.label, cv: best.cv };
   });
+  // Slide a label along its line when it would sit on another line or a room.
+  const drawn = edges.map((e) => (e.cv ? samples(e.cv) : []));
+  edges.forEach((e, i) => {
+    if (!e.cv) return;
+    const others = drawn.filter((_, j) => j !== i);
+    if (labelClear(e.label, others, rooms)) return;
+    for (const t of [0.4, 0.6, 0.33, 0.67, 0.27, 0.73]) {
+      const pt = e.cv.at(t);
+      if (labelClear(pt, others, rooms)) {
+        e.label = pt;
+        return;
+      }
+    }
+  });
+  for (const e of edges) delete e.cv;
   return { width, height, rooms, edges };
 }

@@ -37,6 +37,16 @@ MATCH (s:State)-[:IN]->(r:Room)
 WITH r.name AS name, count(s) AS n, sum(CASE WHEN s.winnable IS NULL THEN 1 ELSE 0 END) AS t
 WHERE t = n RETURN name ORDER BY name"""
 
+# Items lying in rooms at the start, by id; the page hides those the player has taken.
+Q_WEB_ITEMS = """MATCH (i:Item)-[:LIES_IN]->(r:Room)
+RETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id"""
+
+# Q_PIC_EXITS plus the passage both directions of a `both: true` exit share, so the page can
+# draw them as one line.
+Q_WEB_EXITS = """MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
+RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage
+ORDER BY id"""
+
 QUERIES: dict[str, str] = {
     "MARK_WINNABLE_SEED": MARK_WINNABLE_SEED,
     "MARK_WINNABLE_STEP": MARK_WINNABLE_STEP,
@@ -58,6 +68,8 @@ QUERIES: dict[str, str] = {
     "Q_WEB_STATE": Q_WEB_STATE,
     "Q_WEB_MOVES": Q_WEB_MOVES,
     "Q_WEB_TRAP_ROOMS": Q_WEB_TRAP_ROOMS,
+    "Q_WEB_ITEMS": Q_WEB_ITEMS,
+    "Q_WEB_EXITS": Q_WEB_EXITS,
 }
 
 _DUMP_NODES = "MATCH (n) RETURN id(n) AS i, labels(n) AS l, properties(n) AS p"
