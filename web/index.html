@@ -26,18 +26,21 @@
 <p id="error" role="alert" hidden></p>
 
 <main aria-busy="true">
-  <section class="map-box" aria-label="Room map">
-    <div class="map-scroll" role="region" tabindex="0" aria-label="Room map, scrollable">
-      <svg id="map" role="img" aria-label="Room map" xmlns="http://www.w3.org/2000/svg"></svg>
+  <section class="map-box" aria-label="Dungeon">
+    <div class="stage">
+      <div class="map-scroll" role="region" tabindex="0" aria-label="Dungeon map, scrollable">
+        <svg id="map" role="group" aria-label="Dungeon map" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <p id="banner" class="banner" aria-hidden="true" hidden></p>
     </div>
-    <p id="map-note" class="note"></p>
-  </section>
-
-  <section class="side" aria-label="Play">
     <dl class="carry">
       <div><dt>Pockets</dt><dd id="pockets">—</dd></div>
       <div><dt>Flags</dt><dd id="flags">—</dd></div>
     </dl>
+    <p id="map-note" class="note"></p>
+  </section>
+
+  <section class="side" aria-label="Play">
     <p id="status" data-kind="loading" aria-live="polite" tabindex="-1">Loading Relate…</p>
     <section class="choices" aria-labelledby="choices-title">
       <h2 id="choices-title">What can you do?</h2>

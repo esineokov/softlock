@@ -131,21 +131,100 @@ async function main() {
       if (a.closest('#moves') && a.matches('button')) return 'move ' + [...document.querySelectorAll('#moves button')].indexOf(a);
       return a.id ? '#' + a.id : a.tagName.toLowerCase(); })()`);
 
-    const ready = await ev(`(async () => {
-      for (let i = 0; i < 300 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 50));
-      if (!window.softlockReady) return 'window.softlockReady never appeared';
-      try { await window.softlockReady; return 'ok'; } catch (e) { return 'softlockReady rejected: ' + e.message; }
-    })()`);
-    check(ready === 'ok', `page ready (${ready}); #error: ${await text('#error').catch(() => '?')}`);
-    check(await focused() === 'body', `loading the page takes no focus (got ${await focused()})`);
+    // The scene: a real mouse click (hit-tested by the browser) on the middle of an element of
+    // the map; for a corridor, on the middle of its line. Does not wait for the move to end.
+    const mapPress = async (sel) => {
+      const pt = await ev(`(() => { const n = document.querySelector(${JSON.stringify(sel)});
+        if (!n) return null;
+        n.scrollIntoView({ block: 'center', inline: 'center' });
+        if (n.getTotalLength) {
+          const p = n.getPointAtLength(n.getTotalLength() / 2).matrixTransform(n.getScreenCTM());
+          return [p.x, p.y];
+        }
+        const r = n.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      check(pt, `${sel} is on the map`);
+      const at = { x: pt[0], y: pt[1], button: 'left', clickCount: 1 };
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt[0], y: pt[1] });
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+    };
+    const mapClick = async (sel) => {
+      await mapPress(sel);
+      await sleep(20);
+      check(await idle(), `the page finishes the click on ${sel}`);
+    };
+    const hero = () => ev(`document.querySelector('#map .hero')?.dataset.room ?? null`);
+    const here = () => ev(`document.querySelector('#map').getAttribute('aria-label')`); // 'Dungeon map. You are in X.'
+    const busy = () => ev(`document.querySelector('main').getAttribute('aria-busy') === 'true'`);
+    const keyGone = () => ev(`document.querySelector('#map .item[data-item="kitchen/key#0"]').classList.contains('gone')`);
+    const passage = (id) => `#map .hit[data-passage=${JSON.stringify(id)}]`;
+    const CELLAR = passage('cellar->kitchen / kitchen->cellar');
+    const loaded = async () => {
+      const ready = await ev(`(async () => {
+        for (let i = 0; i < 300 && !window.softlockReady; i++) await new Promise((r) => setTimeout(r, 50));
+        if (!window.softlockReady) return 'window.softlockReady never appeared';
+        try { await window.softlockReady; return 'ok'; } catch (e) { return 'softlockReady rejected: ' + e.message; }
+      })()`);
+      check(ready === 'ok', `page ready (${ready}); #error: ${await text('#error').catch(() => '?')}`);
+    };
 
+    await loaded();
+    check(await focused() === 'body', `loading the page takes no focus (got ${await focused()})`);
+    const shots = option('--shots');
+    if (shots) mkdirSync(shots, { recursive: true });
+    const shoot = async (name, sizes) => {
+      if (!shots) return;
+      await ev(`document.activeElement?.blur()`); // no focus ring in the pictures
+      await sleep(900); // let a slide-in or a burst of light end
+      for (const scheme of ['light', 'dark']) {
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+        for (const [w, h] of sizes) {
+          const size = await page.screenshot(join(shots, `${name}-${w}-${scheme}.png`), w, h);
+          check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
+          console.log(`shot ${name} ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
+        }
+      }
+      await page.send('Emulation.setEmulatedMedia', { features: [] });
+      await page.send('Emulation.clearDeviceMetricsOverride');
+    };
+    const BOTH = [[1280, 720], [390, 844]];
+    const pickVersion = async (v) => {
+      await ev(`(() => { const r = document.querySelector('#version input[value=${v}]'); r.checked = true;
+        r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(50);
+      check(await idle(), `the page finishes loading the ${v} version`);
+    };
+    const press = async (sel) => {
+      check(await ev(`!document.querySelector(${JSON.stringify(sel)}).disabled`), `${sel} is enabled`);
+      await ev(`document.querySelector(${JSON.stringify(sel)}).click()`);
+      await sleep(20);
+      check(await idle(), `the page finishes ${sel}`);
+    };
+    const trapRooms = () => ev(`[...document.querySelectorAll('#map g.room.trap')].map((g) => g.dataset.room)`);
+    const badgeOf = (label) => ev(`(() => {
+      const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)});
+      return b ? (b.querySelector('.badge')?.textContent ?? '') : null;
+    })()`);
+    const STUCK = 'You are stuck: the goal cannot be reached from here.';
+    let b;
+    let startLog;
+
+    // The scenario on the first level: play with the buttons, check it, replay the fatal move.
+    // Runs twice: as is, and again with prefers-reduced-motion (`still`, no pictures).
+    const scenario = async (still) => {
+    const snap = still ? async () => {} : shoot;
     // 1. the first level, broken version, at the start
     check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the broken version is selected');
-    let b = await buttons();
+    b = await buttons();
     check(b.length === 1 && b[0] === 'take key in kitchen', `one move 'take key in kitchen' (got ${JSON.stringify(b)})`);
     check(await text('#pockets') === '—', `#pockets is '—' (got '${await text('#pockets')}')`);
-    const startLog = await logCount();
+    startLog = await logCount();
     check(startLog > 0, 'the query log lists the queries of the first load');
+    check(await hero() === 'kitchen', `the hero stands in the kitchen (got ${await hero()})`);
+    check(await ev(`document.querySelectorAll('#map .trap, #map .mist.on, #map .trap-mark.on, #map .fatal-sign, #map .dead, #map .doom').length`) === 0
+      && await ev(`document.querySelector('#banner').hidden`), 'nothing about traps is drawn before the check');
+    await snap('okd-start', BOTH);
 
     // 2. take the key
     await click('take key in kitchen');
@@ -153,10 +232,16 @@ async function main() {
     check(await text('#status') === 'Moves: 1', `status 'Moves: 1' (got '${await text('#status')}')`);
     b = await buttons();
     check(b.length === 2, `two move buttons after taking the key (got ${JSON.stringify(b)})`);
+    check(await keyGone(), 'the key has left the kitchen floor');
+    await snap('okd-key', BOTH);
 
     // 3. a move, then undo twice
     await click('open kitchen->cellar');
     check(await text('#status') === 'Moves: 2', `status 'Moves: 2' (got '${await text('#status')}')`);
+    check(await hero() === 'cellar', `the hero is in the cellar (got ${await hero()})`);
+    check(await ev(`document.querySelector('#map .door[data-door="kitchen->cellar"]').dataset.look`) === 'open', 'the cellar door stands open');
+    check(await ev(`document.querySelectorAll('#map .trap, #map .mist.on, #map .fatal-sign, #map .dead, #map .doom').length`) === 0
+      && await ev(`document.querySelector('#banner').hidden`), 'in the trap, unchecked: still nothing about traps');
     for (let i = 0; i < 2; i++) {
       await ev(`document.querySelector('#undo').click()`);
       check(await idle(), 'the page finishes undo');
@@ -191,41 +276,6 @@ async function main() {
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
     // Check level, highlights, walkthrough and the fatal-move replay
-    const shots = option('--shots');
-    if (shots) mkdirSync(shots, { recursive: true });
-    const shoot = async (name, sizes) => {
-      if (!shots) return;
-      await ev(`document.activeElement?.blur()`); // no focus ring in the pictures
-      for (const scheme of ['light', 'dark']) {
-        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-        for (const [w, h] of sizes) {
-          const size = await page.screenshot(join(shots, `${name}-${w}-${scheme}.png`), w, h);
-          check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
-          console.log(`shot ${name} ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
-        }
-      }
-      await page.send('Emulation.setEmulatedMedia', { features: [] });
-      await page.send('Emulation.clearDeviceMetricsOverride');
-    };
-    const pickVersion = async (v) => {
-      await ev(`(() => { const r = document.querySelector('#version input[value=${v}]'); r.checked = true;
-        r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await sleep(50);
-      check(await idle(), `the page finishes loading the ${v} version`);
-    };
-    const press = async (sel) => {
-      check(await ev(`!document.querySelector(${JSON.stringify(sel)}).disabled`), `${sel} is enabled`);
-      await ev(`document.querySelector(${JSON.stringify(sel)}).click()`);
-      await sleep(20);
-      check(await idle(), `the page finishes ${sel}`);
-    };
-    const trapRooms = () => ev(`[...document.querySelectorAll('#map g.room.trap')].map((g) => g.dataset.room)`);
-    const badgeOf = (label) => ev(`(() => {
-      const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)});
-      return b ? (b.querySelector('.badge')?.textContent ?? '') : null;
-    })()`);
-    const STUCK = 'You are stuck: the goal cannot be reached from here.';
-
     await pickVersion('broken');
     // check 1: verdict, findings, trap room (Check level by keyboard: it disables itself, so
     // focus moves on to the next control, Show walkthrough)
@@ -244,16 +294,23 @@ async function main() {
     await click('take key in kitchen');
     check((await badgeOf('open kitchen->cellar')).includes('leads into a trap'), `the fatal move has the badge (got '${await badgeOf('open kitchen->cellar')}')`);
     check(await badgeOf('open kitchen->garden') === '', `the good move has no badge (got '${await badgeOf('open kitchen->garden')}')`);
-    check(await ev(`!document.querySelector('#map g.room[data-room=kitchen] .items')`), 'the taken key is gone from the kitchen');
+    check(await keyGone(), 'the taken key is gone from the kitchen');
+    check(await ev(`document.querySelectorAll('#map .fatal-sign').length`) === 1, 'one warning sign on the map, at the fatal door');
     // check 3: into the trap and back
     await click('open kitchen->cellar');
     check(await text('#status') === STUCK, `stuck status (got '${await text('#status')}')`);
+    check(await ev(`document.querySelector('#map .hero').classList.contains('stuck') && document.querySelector('#map g.room[data-room=cellar]').classList.contains('doom')`),
+      'the hero is down and the cellar is lit red');
+    check(await ev(`!document.querySelector('#banner').hidden && document.querySelector('#banner').textContent`) === STUCK, 'the banner over the scene says stuck');
+    check(await ev(`document.querySelector('#map .door[data-door="kitchen->garden"]').classList.contains('dead')`), 'the garden door is crossed out');
     await press('#undo');
+    check(await ev(`document.querySelector('#banner').hidden && !document.querySelector('#map .hero').classList.contains('stuck') && !document.querySelector('#map .doom')`),
+      'undo takes the stuck effects away');
+    check(await hero() === 'kitchen', `undo puts the hero back in the kitchen (got ${await hero()})`);
     check(await text('#status') === 'Moves: 1', `status 'Moves: 1' after undo (got '${await text('#status')}')`);
     check((await badgeOf('open kitchen->cellar')).includes('leads into a trap'), 'the badge is back after undo');
     await press('#undo');
-    check(await ev(`document.querySelector('#map g.room[data-room=kitchen] .items')?.textContent`) === 'key',
-      'undo puts the key back in the kitchen');
+    check(!(await keyGone()), 'undo puts the key back in the kitchen');
     // check 4: Play it
     await press('#findings button.play');
     check(await text('#status') === STUCK, `Play it ends stuck (got '${await text('#status')}')`);
@@ -267,30 +324,104 @@ async function main() {
     const steps = await ev(`[...document.querySelectorAll('#walk li')].map((li) => li.textContent)`);
     check(JSON.stringify(steps) === JSON.stringify(['take key in kitchen', 'open kitchen->garden']), `walkthrough steps (got ${JSON.stringify(steps)})`);
     check(await text('#walk h3') === 'One way to win (2 moves)', `walkthrough heading (got '${await text('#walk h3')}')`);
-    await shoot('okd-playit', [[1280, 720]]);
+    check(await hero() === 'cellar' && (await here()).endsWith('You are in cellar.'), `Play it leaves the hero in the cellar (got ${await hero()})`);
+    await snap('okd-stuck', BOTH);
     // check 6: another version clears everything
     await pickVersion('fixed');
     check(await text('#verdict') === '' && await text('#findings') === '' && await text('#walk') === '',
       'verdict, findings and walkthrough are empty after switching');
     check((await trapRooms()).length === 0, 'no trap room after switching');
+    check(await ev(`document.querySelectorAll('#map .hero').length`) === 1 && await hero() === 'kitchen'
+      && await ev(`document.querySelector('#banner').hidden && document.querySelectorAll('#map .stuck, #map .doom, #map .dead, #map .fatal-sign, .flyer').length === 0`),
+      'a level switch leaves one hero at the start and no effect behind');
     check(await ev(`!document.querySelector('#check').disabled && document.querySelector('#check').textContent === 'Check level'`),
       '#check is enabled again');
     await press('#check');
     check(await text('#verdict') === 'OK — no reachable state is a dead end', `fixed verdict (got '${await text('#verdict')}')`);
+    };
+
+    await scenario(false);
+
+    // The scene itself, played with the mouse (the broken version again).
+    await pickVersion('broken');
+    // the key on the floor is a button: a click takes it
+    check(await ev(`document.querySelector('#map .item[data-item="kitchen/key#0"]').getAttribute('aria-label')`) === 'take key in kitchen',
+      'the key on the map is named after its move');
+    check(await ev(`document.querySelector(${JSON.stringify(CELLAR)}).getAttribute('tabindex')`) === null, 'a locked door is not a button');
+    await mapClick('#map .item[data-item="kitchen/key#0"]');
+    check((await text('#pockets')).includes('key') && await text('#status') === 'Moves: 1', `a click on the key takes it (pockets '${await text('#pockets')}', ${await text('#status')})`);
+    check(await ev(`document.querySelector('#pockets .slot svg use').getAttribute('href')`) === '#dg-key', 'the pocket shows the key icon');
+    check(await ev(`document.querySelector(${JSON.stringify(CELLAR)}).getAttribute('aria-label')`) === 'open kitchen->cellar', 'the cellar door is named after its move');
+    // a click on the cellar door walks the hero there; a second click during the walk is not a move
+    await mapPress('#map .door[data-door="kitchen->cellar"]');
+    await sleep(120);
+    check(await busy() && await hero() === 'kitchen', 'the hero is on the way (the page is busy, the hero has not arrived)');
+    await mapPress(CELLAR);
+    await sleep(20);
+    check(await idle(), 'the page finishes the walk');
+    check(await hero() === 'cellar', `the hero walked to the cellar (got ${await hero()})`);
+    check(await text('#status') === 'Moves: 2', `a second click during the walk adds no move (got '${await text('#status')}')`);
+    // Undo during a walk: the page is busy, so it does nothing, and the hero ends where the state is
+    await mapPress(CELLAR);
+    await sleep(120);
+    check(await busy(), 'walking back');
+    await ev(`document.querySelector('#undo').click()`);
+    check(await idle(), 'the page finishes the walk back');
+    check(await text('#status') === 'Moves: 3' && await hero() === 'kitchen' && (await here()).endsWith('You are in kitchen.'),
+      `after Undo during a walk the hero is where the status says (hero ${await hero()}, ${await text('#status')}, ${await here()})`);
+    // a room next door is a mouse target too; Restart leaves one hero at the start, nothing in flight
+    await mapClick('#map .room-hit[data-room=cellar]');
+    check(await hero() === 'cellar' && await text('#status') === 'Moves: 4', `a click on the next room walks there (got ${await hero()})`);
+    await press('#restart');
+    check(await hero() === 'kitchen' && !(await keyGone()) && await text('#pockets') === '—'
+      && await ev(`document.querySelectorAll('#map .hero').length === 1 && document.querySelectorAll('.flyer').length === 0`),
+      'Restart puts the hero and the key back');
+    // keyboard: Enter on the key in the scene takes it, and focus goes to the first move
+    await enter(`document.querySelector('#map .item[data-item="kitchen/key#0"]')`);
+    check(await text('#status') === 'Moves: 1' && await focused() === 'move 0', `Enter on the key in the scene takes it (${await text('#status')}, focus ${await focused()})`);
+    await enter(`document.querySelector(${JSON.stringify(passage('kitchen->garden'))})`);
+    check(await text('#status') === 'You reached the goal in 2 moves.' && await hero() === 'garden', `Enter on the garden door wins (got '${await text('#status')}')`);
+    check(await ev(`!document.querySelector('#banner').hidden && document.querySelector('#banner').dataset.kind`) === 'won', 'the banner says the goal is reached');
+    await shoot('okd-won', [[1280, 720]]);
+    check(problems.length === 0, `no console errors or failed requests so far:\n  ${problems.join('\n  ')}`);
+
+    // The whole scenario again with reduced motion: moves are instant, nothing is left behind.
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.send('Page.navigate', { url: BASE });
+    await sleep(300);
+    await loaded();
+    check(await ev(`matchMedia('(prefers-reduced-motion: reduce)').matches`), 'reduced motion is emulated');
+    await scenario(true);
+    await pickVersion('broken');
+    await mapClick('#map .item[data-item="kitchen/key#0"]');
+    await mapPress(CELLAR);
+    await sleep(60);
+    check(!(await busy()) && await hero() === 'cellar' && await text('#status') === 'Moves: 2', `with reduced motion a move is instant (got ${await hero()}, ${await text('#status')})`);
+    check(await ev(`getComputedStyle(document.querySelector('#map .h-body')).animationName`) === 'none', 'with reduced motion the hero does not bob');
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
+    await page.send('Page.navigate', { url: BASE });
+    await sleep(300);
+    await loaded();
+    await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-well';
+      s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(50);
+    check(await idle(), 'the page loads the well');
+    await shoot('well-start', BOTH);
     // check 7: the manor
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(50);
     check(await idle(), 'the page loads the manor');
     check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the manor opens broken');
-    check(await ev(`document.querySelectorAll('#map .exit').length`) === 13, 'the manor map draws 13 lines (5 passages merged)');
+    check(await ev(`document.querySelectorAll('#map .passage').length`) === 10, 'the manor has 10 corridors for its 18 exits');
+    check(await ev(`document.querySelector('#map .action[data-action=pull_lever]').classList.contains('lever')`), 'the manor has its lever');
     await press('#check');
     const manor = await text('#verdict');
     check(manor.startsWith('SOFTLOCK — 35 trap states'), `manor verdict (got '${manor}')`);
     const manorFindings = await text('#findings');
     check(manorFindings.includes('Fatal move: open hall->cellar'), `manor findings name open hall->cellar (got '${manorFindings}')`);
     check(manorFindings.includes('(fatal in 6 different situations; the shortest is shown)'), 'manor findings carry the count note');
-    await shoot('manor-checked', [[1280, 720], [390, 844]]);
+    await shoot('manor-checked', BOTH);
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
     // 5b. the Random level button: a generated level, no versions, checked by Relate
@@ -302,6 +433,7 @@ async function main() {
     check(await radiosOff(), 'the version radios are disabled and unchecked for a generated level');
     check(await text('#status') === 'Moves: 0', `status 'Moves: 0' on a random level (got '${await text('#status')}')`);
     check(await ev(`document.querySelectorAll('#map g.room').length`) > 0, 'the random level draws rooms');
+    check(await ev(`document.querySelectorAll('#map .hero').length`) === 1 && (await hero()) !== null, 'the random level has its hero');
     check(await text('#verdict') === '', 'a random level starts unchecked');
     await press('#check');
     const randomVerdict = await text('#verdict');
@@ -313,6 +445,24 @@ async function main() {
       check(await ev(`document.querySelectorAll('#level option[data-random]').length`) === 1, 'one random option at most');
       check(await text('#verdict') === '' && await text('#status') === 'Moves: 0', 'a level switch resets verdict and moves');
       shown = next;
+    }
+    // pictures of two chosen generated levels, the second with 9 rooms and checked
+    for (const name of shots ? ['gen-0006', 'gen-0130'] : []) {
+      // the button picks at random among the other levels: make that pick ${name}, once
+      if (await levelText() !== `random: ${name}`) {
+        await ev(`(async () => { const index = await (await fetch('./data/index.json')).json();
+          const others = index.generated.filter((g) => 'random: ' + g.name !== document.querySelector('#level').selectedOptions[0].textContent);
+          const i = others.findIndex((g) => g.name === ${JSON.stringify(name)});
+          const random = Math.random;
+          Math.random = () => (i + 0.5) / others.length;
+          document.querySelector('#random').click();
+          Math.random = random; })()`);
+        await sleep(20);
+        check(await idle(), `the page loads ${name}`);
+      }
+      check(await levelText() === `random: ${name}`, `the picture level ${name} is shown (got ${await levelText()})`);
+      if (name === 'gen-0130') await press('#check');
+      await shoot(name, BOTH);
     }
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -381,6 +531,11 @@ async function main() {
     const gate = level.nodes.find((n) => n.l.includes('Exit') && n.p.requires === 'key');
     check(labels > 0 && gate, 'the copy has a move label and an exit requirement to replace');
     gate.p.requires = MARKUP;
+    // ...and an item and an action the page has no drawing for
+    const kitchen = level.nodes.find((n) => n.l.includes('Room') && n.p.name === 'kitchen');
+    const top = Math.max(...level.nodes.map((n) => n.i));
+    level.nodes.push({ i: top + 1, l: ['Item'], p: { id: 'kitchen/widget#0', name: 'widget' } }, { i: top + 2, l: ['Action'], p: { id: 'sing', requires: 'true' } });
+    level.rels.push({ t: 'LIES_IN', a: top + 1, b: kitchen.i, p: {} }, { t: 'IN_ROOM', a: top + 2, b: kitchen.i, p: {} });
     writeFileSync(levelFile, JSON.stringify(level));
     const dialogs = [];
     page.on((method, p) => {
@@ -397,8 +552,12 @@ async function main() {
     check(markupSettled === 'resolved', `the page with markup in its data loads (${markupSettled}; #error: '${await text('#error')}')`);
     b = await buttons();
     check(b.includes(MARKUP), `the move label is shown literally (got ${JSON.stringify(b)})`);
-    const mapLabels = await ev(`[...document.querySelectorAll('#map text.lbl')].map((x) => x.textContent)`);
-    check(mapLabels.includes(MARKUP), `the exit requirement is shown literally on the map (got ${JSON.stringify(mapLabels)})`);
+    const mapLabels = await ev(`[...document.querySelectorAll('#map .door title')].map((x) => x.textContent)`);
+    check(mapLabels.some((t) => t.endsWith(`needs ${MARKUP}`)), `the exit requirement is shown literally on the map (got ${JSON.stringify(mapLabels)})`);
+    // things the page has no drawing for still appear, with their names
+    check(await ev(`document.querySelector('#map .item[data-item="kitchen/widget#0"] .tag')?.textContent`) === 'widget', 'an unknown item lies on the floor with its name');
+    check(await ev(`document.querySelector('#map .item[data-item="kitchen/widget#0"] use').getAttribute('href')`) === '#dg-pouch', 'an unknown item is a pouch');
+    check(await ev(`document.querySelector('#map .action.pedestal[data-action=sing] .tag')?.textContent`) === 'sing', 'an unknown action is a pedestal with its name');
     await press('#check');
     await press('#walkthrough');
     check((await text('#findings')).includes(MARKUP), `the findings show the move label literally (got '${await text('#findings')}')`);

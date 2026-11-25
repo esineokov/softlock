@@ -1,36 +1,39 @@
-// The page: load a level graph into Relate (WebAssembly), draw the room map and let a person
-// play it with the mouse. Every fact shown (rooms, exits, the current state, the moves) is a
-// row of a named Cypher query run through the engine; this file only fetches files, calls
-// queries, keeps the session and builds the DOM. Level data goes into the DOM as text only.
+// The page: load a level graph into Relate (WebAssembly), show it as a dungeon and let a
+// person play it with the mouse. Every fact shown (rooms, exits, the current state, the moves)
+// is a row of a named Cypher query run through the engine; this file only fetches files, calls
+// queries, keeps the session and builds the panel. scene.js lays the dungeon out and
+// dungeon.js draws and animates it. Level data goes into the DOM as text only.
 //
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
-let QUERIES, applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, mapGeometry, moveBadge, newGame, restart,
-  statusLine, undo, verdictLine, walkthroughText, warningLines;
+let QUERIES, applyMove, buildScene, createDungeon, fatalGroups, fatalNote, fatalText, itemsLeft, moveBadge, newGame,
+  restart, sceneState, statusLine, undo, verdictLine, walkthroughText, warningLines;
 
 async function loadModules() {
-  const files = ['./vendor/relate-wasm/relate.js', './engine.js', './queries.js', './game.js'];
+  const files = ['./vendor/relate-wasm/relate.js', './engine.js', './queries.js', './game.js', './scene.js', './dungeon.js'];
   let mods;
   try {
     mods = await Promise.all(files.map((f) => import(f)));
   } catch (e) {
     throw new Error(`cannot load the page's scripts (${files.join(', ')}): ${e.message}`);
   }
-  const [relate, engine, queries, game] = mods;
+  const [relate, engine, queries, game, scene, dungeon] = mods;
   ({ QUERIES } = queries);
   ({
-    applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, mapGeometry, moveBadge, newGame, restart, statusLine,
+    applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, moveBadge, newGame, restart, statusLine,
     undo, verdictLine, walkthroughText, warningLines,
   } = game);
+  ({ buildScene, sceneState } = scene);
+  ({ createDungeon } = dungeon);
   return { init: relate.default, RelateDb: relate.RelateDb, createEngine: engine.createEngine };
 }
 
 const WASM = './vendor/relate-wasm/relate_bg.wasm';
 const INDEX = './data/index.json';
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const NONE = '—';
-const MIN_MAP_SCALE = 0.75;
-const REPLAY_STEP_MS = 350; // pause between the moves of "Play it", so the replay can be followed
+// "Play it" waits for each walk to end; the pause between two moves is short when the scene
+// animates and longer when it does not (reduced motion), so the replay can be followed.
+const REPLAY_BEAT_MS = 140, REPLAY_STILL_MS = 350;
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -40,7 +43,9 @@ const ui = {
   version: $('version'),
   radios: [...document.querySelectorAll('#version input[name=version]')],
   map: $('map'),
+  mapScroll: document.querySelector('.map-scroll'),
   mapNote: $('map-note'),
+  banner: $('banner'),
   pockets: $('pockets'),
   flags: $('flags'),
   status: $('status'),
@@ -70,7 +75,8 @@ const app = {
   report: null, // Engine.check() of the loaded level
   walkShown: false,
   items: [], // Q_WEB_ITEMS rows: the items lying in rooms at the start
-  rooms: new Map(), // room name -> {g, title, goal, box} of the drawn map
+  scene: null, // buildScene() of the loaded level
+  dungeon: null, // the drawn scene (dungeon.js)
   busy: false,
   view: 0, // bumped on every redraw of the move buttons; older buttons are ignored
   logRef: null, // the engine.log array the log list was drawn from
@@ -86,115 +92,17 @@ function el(tag, text, className) {
   return node;
 }
 
-function svg(tag, attrs = {}, text) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---- formatting of plain data ----
-
-function pocketsText(inv) {
-  if (!inv || inv.length === 0) return NONE;
-  const counts = new Map();
-  for (const item of inv) counts.set(item, (counts.get(item) ?? 0) + 1);
-  return [...counts].map(([item, n]) => (n > 1 ? `${item} ×${n}` : item)).join(', ');
-}
-
-function flagsText(flags) {
-  if (!flags || flags.length === 0) return NONE;
-  return flags.map((f) => (f.startsWith('open:') ? `door ${f.slice(5)} open` : f)).join(', ');
-}
-
-const gateText = (requires) => (requires == null || requires === '' || requires === 'true' ? '' : String(requires));
-
-function shortItems(items) {
-  const shown = [...items].sort().join(', ');
-  return shown.length > 20 ? `${shown.slice(0, 19)}…` : shown;
-}
-
 // ---- rendering ----
 
-// picture: {rooms: [name], exits: [{id, src, dst, requires, passage}], goals: [name], inventory: [name]}
-function renderMap(target, layout, picture) {
-  const missing = picture.rooms.filter((n) => !Object.hasOwn(layout, n));
-  if (missing.length) throw new Error(`the level file has no map position for room ${missing.join(', ')}`);
-  const geo = mapGeometry(layout, picture.exits);
-  const goals = new Set(picture.goals);
-  const gate = new Map(picture.exits.map((e) => [e.id, gateText(e.requires)]));
-
-  target.replaceChildren();
-  target.setAttribute('width', geo.width);
-  target.setAttribute('height', geo.height);
-  target.setAttribute('viewBox', `0 0 ${geo.width} ${geo.height}`);
-  // Shrinks to fit its box down to MIN_MAP_SCALE, never grows; below that the box scrolls.
-  target.style.maxWidth = `${geo.width}px`;
-  target.style.minWidth = `${Math.round(geo.width * MIN_MAP_SCALE)}px`;
-
-  const edges = svg('g', { class: 'exits' });
-  const labels = svg('g', { class: 'labels' });
-  for (const e of geo.edges) {
-    const path = svg('path', { class: 'exit', d: e.d });
-    path.append(svg('title', {}, e.both ? `passage ${e.id}, both ways` : `exit ${e.id}`));
-    edges.append(path, svg('polygon', { class: 'head', points: e.head }));
-    if (e.tail) edges.append(svg('polygon', { class: 'head', points: e.tail }));
-    // the two directions of a passage normally need the same; say it once
-    const text = [...new Set(e.ids.map((id) => gate.get(id)).filter(Boolean))].join(' / ');
-    if (text) labels.append(svg('text', { class: 'lbl', x: e.label.x.toFixed(1), y: e.label.y.toFixed(1) }, text));
-  }
-  const rooms = svg('g', { class: 'rooms' });
-  app.rooms = new Map();
-  for (const r of geo.rooms) {
-    const isGoal = goals.has(r.name);
-    const g = svg('g', { class: isGoal ? 'room goal' : 'room' });
-    g.dataset.room = r.name;
-    const title = svg('title');
-    g.append(title);
-    g.append(svg('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 6 }));
-    g.append(svg('text', { class: 'name', x: r.x + r.w / 2, y: r.y + 22 }, isGoal ? `${r.name} ★` : r.name));
-    rooms.append(g);
-    app.rooms.set(r.name, { g, title, goal: isGoal, box: r });
-  }
-  target.append(edges, rooms, labels);
-
-  const note = ['★ goal', 'thick border: where you are', 'arrow labels: what an exit needs',
-    'two arrowheads: a passage both ways', 'grey text: items still lying there', 'red room: a trap (after Check level)'];
-  if (picture.inventory.length) note.push(`start inventory: ${picture.inventory.join(', ')}`);
-  ui.mapNote.textContent = note.join(' · ');
-}
-
-// Puts the session on the drawn map: where the player is, which items still lie where (the
-// player's own take moves removed the rest) and, after a check, which rooms are traps.
-function renderRooms(target, state) {
-  const left = new Map();
-  for (const item of itemsLeft(app.items, app.game)) {
-    if (!left.has(item.room)) left.set(item.room, []);
-    left.get(item.room).push(item.name);
-  }
-  const traps = new Set(app.report?.trapRooms ?? []);
-  for (const [name, room] of app.rooms) {
-    const list = left.get(name) ?? [];
-    const isTrap = traps.has(name);
-    room.g.classList.toggle('current', name === state.room);
-    room.g.classList.toggle('trap', isTrap);
-    room.title.textContent = `room ${name}${room.goal ? ' (goal)' : ''}: ` +
-      `${list.length ? `items here: ${list.join(', ')}` : 'no items here'}${isTrap ? ' (trap)' : ''}`;
-    let text = room.g.querySelector('text.items');
-    if (list.length === 0) {
-      text?.remove();
-    } else {
-      if (!text) {
-        text = svg('text', { class: 'items', x: room.box.x + room.box.w / 2, y: room.box.y + 40 });
-        room.g.append(text);
-      }
-      text.textContent = shortItems(list);
-    }
-  }
-  target.setAttribute('aria-label', `Room map. You are in ${state.room}.`);
+// The line under the scene: how to read it.
+function legend(inventory) {
+  const note = ['Click a lit passage, an item or a lever — or use the buttons', '★ the way out', 'chevrons: a drop, no way back',
+    'a sign by a door: what it needs', '⚠ and red mist: a trap (only after Check level)'];
+  if (inventory.length) note.push(`you start with: ${inventory.join(', ')}`);
+  return note.join(' · ');
 }
 
 function renderMoves(container, moves, checked, onPick) {
@@ -239,16 +147,18 @@ function renderLog() {
   ui.logCount.textContent = String(log.length);
 }
 
+const play = (move) => act(() => show(applyMove(app.game, move), { move }), { toMoves: true });
+
+// The panel: status, move buttons, query log. Returns the status line (the scene shows it too).
 function renderPlay() {
   const { state, moves, game } = app;
-  ui.pockets.textContent = pocketsText(state.inv);
-  ui.flags.textContent = flagsText(state.flags);
   const status = statusLine(state, moves, game, app.checked);
   ui.status.textContent = status.text;
   ui.status.dataset.kind = status.kind;
-  renderRooms(ui.map, state);
-  renderMoves(ui.moves, moves, app.checked, (move) => act(() => show(applyMove(app.game, move)), { toMoves: true }));
+  ui.map.setAttribute('aria-label', `Dungeon map. You are in ${state.room}.`);
+  renderMoves(ui.moves, moves, app.checked, play);
   renderLog();
+  return status;
 }
 
 // The verdict, the fatal moves (each with "Play it") and the warnings of app.report, and the
@@ -292,6 +202,9 @@ function clearPlay(message) {
   app.game = null;
   app.state = null;
   app.moves = [];
+  app.scene = null;
+  app.dungeon?.load(null);
+  ui.mapNote.textContent = '';
   ui.pockets.textContent = NONE;
   ui.flags.textContent = NONE;
   ui.status.textContent = message;
@@ -397,15 +310,20 @@ async function act(work, { toMoves = false } = {}) {
   }
 }
 
-// Shows `game`: asks Relate for its state and moves, then commits it.
-function show(game) {
+// Shows `game`: asks Relate for its state and moves, commits it, and puts it on the scene.
+// With `move` (the move that led here) the scene plays it; the promise ends when it is at rest.
+async function show(game, { move = null } = {}) {
   const state = app.engine.state(game.current);
   if (!state) throw new Error(`state ${game.current} is not in the graph`);
   const moves = app.engine.moves(game.current);
   app.game = game;
   app.state = state;
   app.moves = moves;
-  renderPlay();
+  const status = renderPlay();
+  const view = sceneState(app.scene, {
+    state, moves, itemsLeft: itemsLeft(app.items, game), checked: app.checked, trapRooms: app.report?.trapRooms ?? [],
+  });
+  await app.dungeon.update(view, { animate: true, move, status: status.text });
 }
 
 // Runs Engine.check() once per loaded level; the states read after it carry `winnable`.
@@ -418,12 +336,13 @@ function runCheck() {
 // "Play it": restarts and replays the way to a fatal move and the move itself, one move at a
 // time, matching each label against the moves Relate offers from the state reached so far.
 async function replay(f) {
-  show(restart(app.game));
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  await show(restart(app.game));
   for (const label of [...(f.path ?? []), f.label]) {
-    await sleep(REPLAY_STEP_MS);
+    await sleep(still ? REPLAY_STILL_MS : REPLAY_BEAT_MS);
     const move = app.moves.find((m) => m.label === label);
     if (!move) throw new Error(`cannot replay ${f.label}: there is no move '${label}' from here`);
-    show(applyMove(app.game, move));
+    await show(applyMove(app.game, move), { move });
   }
 }
 
@@ -474,14 +393,21 @@ async function loadGraph(file, entry, version) {
   renderReport();
   try {
     app.items = app.engine.rows('Q_WEB_ITEMS');
-    const picture = {
+    const startId = app.engine.startId();
+    const inventory = app.engine.rows('Q_PIC_INVENTORY')[0]?.inventory ?? [];
+    app.scene = buildScene({
+      layout: graph.layout,
       rooms: app.engine.rows('Q_PIC_ROOMS').map((r) => r.name),
       exits: app.engine.rows('Q_WEB_EXITS'),
-      goals: app.engine.rows('Q_PIC_GOAL').map((r) => r.room),
-      inventory: app.engine.rows('Q_PIC_INVENTORY')[0]?.inventory ?? [],
-    };
-    renderMap(ui.map, graph.layout, picture);
-    show(newGame(app.engine.startId()));
+      items: app.items,
+      actions: app.engine.rows('Q_WEB_ACTIONS'),
+      goalRoom: app.engine.rows('Q_PIC_GOAL')[0]?.room ?? null,
+      startRoom: app.engine.state(startId)?.room ?? null,
+      inventory,
+    });
+    app.dungeon.load(app.scene);
+    ui.mapNote.textContent = legend(inventory);
+    await show(newGame(startId));
   } catch (e) {
     clearPlay('Not loaded.');
     throw e;
@@ -513,6 +439,7 @@ async function start() {
     index.generated ??= [];
     app.engine = engine;
     app.index = index;
+    app.dungeon = createDungeon(ui.map, { onMove: play, pockets: ui.pockets, flags: ui.flags, banner: ui.banner, scroll: ui.mapScroll });
     ui.level.replaceChildren(...index.levels.map((lv) => {
       const o = el('option', lv.name);
       o.value = lv.name;
@@ -540,17 +467,17 @@ ui.version.addEventListener('change', (ev) => {
 });
 ui.undo.addEventListener('click', () => act(() => show(undo(app.game)), { toMoves: true }));
 ui.restart.addEventListener('click', () => act(() => show(restart(app.game)), { toMoves: true }));
-ui.check.addEventListener('click', () => act(() => {
+ui.check.addEventListener('click', () => act(async () => {
   runCheck();
   renderReport();
-  show(app.game); // re-read the state and moves: they now say what is a trap
+  await show(app.game); // re-read the state and moves: they now say what is a trap
 }));
-ui.walkthrough.addEventListener('click', () => act(() => {
+ui.walkthrough.addEventListener('click', () => act(async () => {
   const fresh = !app.checked;
   runCheck();
   app.walkShown = true;
   renderReport();
-  if (fresh) show(app.game);
+  if (fresh) await show(app.game);
 }));
 
 if (location.protocol !== 'file:') {

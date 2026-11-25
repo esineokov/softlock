@@ -1,16 +1,11 @@
-/* SoftLock page. System fonts only; colours are tokens so the dark scheme is one block. */
+/* SoftLock page. System fonts only; the page's colours are tokens so its dark scheme is one
+   block. The dungeon has its own fixed palette: it is a dark place in both schemes. */
 :root {
   --bg: #f7f7f5;
   --panel: #ffffff;
   --text: #1b1b1b;
   --muted: #5d5d5a;
   --line: #d6d6d1;
-  --room: #f0f0ed;
-  --room-line: #6b6b66;
-  --current: #1b1b1b;
-  --goal: #ffe6a0;
-  --goal-line: #9a7300;
-  --exit: #6b6b66;
   --accent: #1d4ed8;
   --accent-text: #ffffff;
   --focus: #1d4ed8;
@@ -18,8 +13,6 @@
   --error-line: #b42318;
   --won: #116329;
   --stuck: #b42318;
-  --trap: #fbd5d1;
-  --trap-line: #b42318;
   --ok-bg: #e6f4ea;
   --bad-bg: #fdecea;
   color-scheme: light dark;
@@ -31,12 +24,6 @@
     --text: #e8e8e6;
     --muted: #a3a39f;
     --line: #3a3b3e;
-    --room: #2a2b2e;
-    --room-line: #8d8d89;
-    --current: #f4f4f2;
-    --goal: #4d3f12;
-    --goal-line: #e0b84a;
-    --exit: #9a9a96;
     --accent: #6d97ff;
     --accent-text: #0d1117;
     --focus: #8fb0ff;
@@ -44,8 +31,6 @@
     --error-line: #ff8a80;
     --won: #6fd08c;
     --stuck: #ff8a80;
-    --trap: #5a1f1b;
-    --trap-line: #ff8a80;
     --ok-bg: #16301f;
     --bad-bg: #3a1d1b;
   }
@@ -55,7 +40,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0 auto;
-  max-width: 1240px;
+  max-width: 1440px;
   padding: 20px 24px 32px;
   background: var(--bg);
   color: var(--text);
@@ -94,35 +79,221 @@ input[type=radio] { margin: 0; accent-color: var(--accent); }
 
 /* main: map and play panel */
 main {
-  display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 18px; align-items: start;
 }
 .map-box { min-width: 0; }
+.stage { position: relative; }
+.stage::after { /* the dark closes in at the edges */
+  content: ""; position: absolute; inset: 0; border-radius: 10px 10px 0 0; pointer-events: none;
+  box-shadow: inset 0 0 70px 18px rgba(0, 0, 0, 0.62);
+}
 .map-scroll {
-  overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  max-height: 70vh;
+  overflow: auto; background: #16181f; border: 1px solid #2c2f3b; border-bottom: 0; border-radius: 10px 10px 0 0;
 }
-#map { display: block; width: 100%; height: auto; font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-#map .room rect { fill: var(--room); stroke: var(--room-line); stroke-width: 1.5; }
-#map .room.goal rect { fill: var(--goal); stroke: var(--goal-line); }
-#map .room.trap rect { fill: var(--trap); stroke: var(--trap-line); stroke-width: 2; stroke-dasharray: 6 3; }
-#map .room.current rect { stroke: var(--current); stroke-width: 4.5; stroke-dasharray: none; }
-#map .room text { fill: var(--text); text-anchor: middle; }
-#map .room text.name { font-weight: 600; }
-#map .room text.items { fill: var(--muted); font-size: 12.5px; }
-#map .exit { fill: none; stroke: var(--exit); stroke-width: 1.5; }
-#map .head { fill: var(--exit); }
-#map .lbl {
-  fill: var(--text); font-size: 12.5px; text-anchor: middle;
-  paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round;
+.note { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
+
+/* ---- the dungeon: always a dark place, whatever the page theme ---- */
+#map {
+  display: block; width: 100%; height: auto; margin: 0 auto; user-select: none; -webkit-user-select: none;
+  font: 600 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-.note { margin: 6px 2px 0; color: var(--muted); font-size: 13px; }
+#map .mists, #map .shades, #map .plates, #map .heroes, #map .signs, #map .fx, #map .details,
+#map .openings { pointer-events: none; }
+
+/* rooms */
+#map .r-drop { fill: #000; opacity: 0.5; }
+#map .r-wall { fill: #3c4050; stroke: #20222b; stroke-width: 1; }
+#map .r-face { fill: #5f6579; }
+#map .r-lit { fill: #aab0c6; }
+#map .r-bricks { fill: none; stroke: #474c5d; stroke-width: 1; }
+#map .r-edge { fill: none; stroke: #2a2823; stroke-width: 1.6; }
+#map .room.doom .r-edge { fill: rgba(214, 40, 28, 0.26); stroke: #ff6a5c; stroke-width: 2.4; }
+#map .start-mark ellipse, #map .start-mark path { fill: none; stroke: #efe5c4; stroke-width: 1.3; opacity: 0.5; }
+#map .start-mark ellipse:first-child { stroke-dasharray: 3.5 2.5; }
+#map .way-out .star { fill: #ffd23f; stroke: #15110a; stroke-width: 1; }
+#map .way-out .sun { animation: dg-breathe 3.2s ease-in-out infinite; }
+#map .plate rect { fill: rgba(17, 19, 26, 0.86); stroke: #868ca0; stroke-width: 0.8; }
+#map .plate text { fill: #f3eedd; letter-spacing: 0.2px; }
+#map .plate.goal rect { stroke: #ffd23f; }
+#map .plate.goal text { fill: #ffe9a3; }
+#map .shade { fill: #06070b; opacity: 0.4; transition: opacity 0.45s; }
+#map .shade.lit { opacity: 0; }
+#map.stuck .shade:not(.lit) { opacity: 0.6; }
+
+/* corridors */
+#map .passage path { fill: none; stroke-linejoin: miter; }
+#map .p-wall { stroke: #2b2e3a; stroke-width: 27; }
+#map .p-floor { stroke: #5d594e; stroke-width: 18; transition: stroke 0.2s; }
+#map .p-joints { stroke: #47443b; stroke-width: 18; stroke-dasharray: 1.4 11.6; }
+#map .passage.can .p-floor { stroke: #7f7968; }
+#map .passage.hot .p-floor { stroke: #a79f84; }
+#map .passage { transition: opacity 0.45s; }
+#map .passage.dim { opacity: 0.32; }
+#map .o-floor { fill: #6d685b; }
+#map .o-post { fill: #24262f; }
+#map .o-glow { fill: #ffd98a; opacity: 0; }
+#map .opening.lit .o-glow { animation: dg-beckon 1.6s ease-in-out infinite; }
+#map .hit { fill: none; stroke: transparent; stroke-width: 30; pointer-events: none; outline: none; }
+#map .hit.can { pointer-events: stroke; cursor: pointer; }
+#map .hit.can:focus-visible { stroke: rgba(255, 255, 255, 0.4); }
+#map .room-hit { fill: transparent; stroke: transparent; stroke-width: 2; pointer-events: none; }
+#map .room-hit.can { pointer-events: all; cursor: pointer; }
+#map .room-hit.can:hover { fill: rgba(255, 217, 138, 0.1); stroke: rgba(255, 217, 138, 0.75); }
+#map .l-fall { fill: #0b0c10; opacity: 0.55; }
+#map .l-lip { fill: #c3bca4; }
+#map .l-chev { fill: none; stroke: #ffd98a; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* doors and gates */
+#map .door { color: #b3bacb; }
+#map .d-sill { fill: #20222b; }
+#map .d-wood { fill: #a06c34; stroke: #15110a; stroke-width: 1; }
+#map .d-plank { fill: none; stroke: #6b4520; stroke-width: 1; }
+#map .d-band { fill: #4b4f5c; }
+#map .d-lock { fill: currentColor; stroke: #15110a; stroke-width: 0.9; }
+#map .d-hole { fill: #15110a; }
+#map .d-leaf { transform-box: fill-box; transform-origin: 50% 0%; transition: transform 0.26s ease-in; }
+#map .door.open .d-leaf { transform: rotate(-82deg); }
+#map .door.ready .d-lock { animation: dg-glint 1.5s ease-in-out infinite; }
+#map .d-dead { display: none; fill: none; stroke: #ff5a4a; stroke-width: 3.2; stroke-linecap: round; }
+#map .door.dead .d-dead { display: block; }
+#map .d-sign circle { fill: #191c25; stroke: currentColor; stroke-width: 1.5; }
+#map .d-sign { transition: opacity 0.3s; }
+#map .door.open .d-sign { opacity: 0; }
+#map .door.dead .d-sign circle { stroke: #ff5a4a; stroke-dasharray: 3 2; }
+#map .g-beam { fill: #20222b; }
+#map .g-bars circle { fill: #aeb5c6; stroke: #15110a; stroke-width: 0.9; }
+#map .g-bars .g-shine { fill: #fff; stroke: none; }
+#map .g-bars { transition: opacity 0.35s; }
+#map .door.gate.open .g-bars { opacity: 0.14; }
+
+/* things on the floor */
+#map .shadow { fill: #000; opacity: 0.38; }
+#map .halo { fill: #ffd98a; opacity: 0; }
+#map .item.gone { display: none; }
+#map .item .bob { animation: dg-bob 2.4s ease-in-out infinite; }
+#map .item, #map .action { outline: none; }
+#map .item.can, #map .action.can { cursor: pointer; }
+#map .item.can .halo, #map .action.can .halo { animation: dg-halo 1.7s ease-in-out infinite; }
+#map .item.can:hover .halo, #map .action.can:hover .halo { animation: none; opacity: 0.5; }
+#map .item.can:focus-visible .halo, #map .action.can:focus-visible .halo {
+  animation: none; opacity: 0.45; stroke: #fff; stroke-width: 2;
+}
+#map .tag {
+  fill: #f3eedd; font-size: 8.5px; text-anchor: middle;
+  paint-order: stroke; stroke: #14161c; stroke-width: 2.6px; stroke-linejoin: round;
+}
+#map .lv-base { fill: #4c5163; stroke: #15110a; stroke-width: 1; }
+#map .lv-slot { fill: #121319; }
+#map .lv-arm path { fill: none; stroke: #cfd4de; stroke-width: 2.8; stroke-linecap: round; }
+#map .lv-arm circle { fill: #e2574c; stroke: #15110a; stroke-width: 1; }
+#map .lv-arm { transform-box: fill-box; transform-origin: 50% 100%; transform: rotate(-36deg); transition: transform 0.22s ease-in; }
+#map .action.on .lv-arm { transform: rotate(36deg); }
+#map .action.on .lv-arm circle { fill: #6fdc8c; }
+#map .pd-base { fill: #4c5163; stroke: #15110a; stroke-width: 1; }
+#map .pd-top { fill: #727990; stroke: #15110a; stroke-width: 1; }
+#map .pd-rune { fill: #7fd1e8; animation: dg-breathe 2.6s ease-in-out infinite; }
+#map .action.used .pd-rune { fill: #fff; }
+
+/* the hero */
+#map .h-shadow { fill: #000; opacity: 0.45; }
+#map .h-foot { fill: #2c2116; stroke: #15110a; stroke-width: 0.8; }
+#map .h-cloak { fill: #4f7df0; stroke: #15110a; stroke-width: 1.3; stroke-linejoin: round; }
+#map .h-fold { fill: none; stroke: #2f55c4; stroke-width: 1.3; stroke-linecap: round; }
+#map .h-arm { fill: none; stroke: #3a61cf; stroke-width: 3.4; stroke-linecap: round; }
+#map .h-hood, #map .h-peak { fill: #3a61cf; stroke: #15110a; stroke-width: 1.3; stroke-linejoin: round; }
+#map .h-face { fill: #0f121b; }
+#map .h-eyes circle { fill: #ffe9a8; }
+#map .h-shut { display: none; fill: none; stroke: #ffe9a8; stroke-width: 1.1; stroke-linecap: round; }
+#map .h-lamp-box { fill: #3b3327; stroke: #15110a; stroke-width: 1; }
+#map .h-flame { fill: #ffd27a; }
+#map .h-flame-glow { fill: #ffc65c; opacity: 0.42; animation: dg-breathe 1.9s ease-in-out infinite; }
+#map .h-body { animation: dg-idle 1.9s ease-in-out infinite; transition: transform 0.45s ease-in; }
+#map .hero.left .h-turn { transform: scaleX(-1); }
+#map .hero.walking .h-body { animation: dg-step 0.34s linear infinite; }
+#map .hero.walking .h-foot.a { animation: dg-foot 0.34s linear infinite; }
+#map .hero.walking .h-foot.b { animation: dg-foot 0.34s linear -0.17s infinite; }
+#map .hero.stuck .h-body { animation: none; transform: translate(-7px, -3px) rotate(74deg); }
+#map .hero.stuck .h-eyes { display: none; }
+#map .hero.stuck .h-shut { display: block; }
+#map .hero.stuck .h-flame { fill: #6b2a22; }
+#map .hero.stuck .h-flame-glow { animation: none; opacity: 0; }
+#map .hero.stuck .h-cloak, #map .hero.stuck .h-hood, #map .hero.stuck .h-peak { fill: #46578f; }
+#map .hero.won .h-body { animation: dg-cheer 0.5s ease-in-out 3; }
+
+/* what Check level found */
+#map .mist { display: none; }
+#map .mist.on { display: block; animation: dg-mist 5s ease-in-out infinite; }
+#map .puff { fill: #ff5a4a; opacity: 0.3; filter: blur(7px); }
+#map .puff.a { animation: dg-drift 7s ease-in-out infinite; }
+#map .puff.b { animation: dg-drift 9s ease-in-out -3s infinite reverse; }
+#map .trap-mark { display: none; }
+#map .trap-mark.on { display: block; }
+#map .fatal-sign use { animation: dg-bob 1.6s ease-in-out infinite; }
+#map.shake { animation: dg-shake 0.42s linear 1; }
+#map .fx-puff { fill: #ddd6c2; transform-box: fill-box; transform-origin: center; animation: dg-puff 0.55s ease-out forwards; }
+#map .fx-burst { animation: dg-fade 1s ease-out forwards; }
+#map .fx-burst circle { fill: #fff7c2; transform-box: fill-box; transform-origin: center; animation: dg-grow 1s ease-out forwards; }
+#map .fx-burst path { stroke: #ffe27a; stroke-width: 3.2; stroke-linecap: round; animation: dg-rays 1s ease-out forwards; }
+
+@keyframes dg-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.7px); } }
+@keyframes dg-step { 0%, 100% { transform: translateY(0) rotate(-2.5deg); } 50% { transform: translateY(-2.2px) rotate(2.5deg); } }
+@keyframes dg-foot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.6px); } }
+@keyframes dg-cheer { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes dg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.2px); } }
+@keyframes dg-halo { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.34; } }
+@keyframes dg-beckon { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.55; } }
+@keyframes dg-glint { 0%, 100% { stroke: #15110a; } 50% { stroke: #fff6c9; stroke-width: 2; } }
+@keyframes dg-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes dg-mist { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+@keyframes dg-drift { 0%, 100% { transform: translateX(-9px); } 50% { transform: translateX(11px); } }
+@keyframes dg-shake {
+  0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-5px, 2px); } 40% { transform: translate(5px, -2px); }
+  60% { transform: translate(-3px, 1px); } 80% { transform: translate(3px, -1px); }
+}
+@keyframes dg-puff { from { transform: scale(0.4); opacity: 0.7; } to { transform: scale(1.7); opacity: 0; } }
+@keyframes dg-fade { 0% { opacity: 1; } 70% { opacity: 0.9; } 100% { opacity: 0; } }
+@keyframes dg-grow { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(3.4); opacity: 0; } }
+@keyframes dg-rays { from { stroke-dasharray: 0 14; } 40% { stroke-dasharray: 14 0; } to { stroke-dasharray: 14 0; } }
+
+/* the words over the scene when the player is stuck or out */
+.banner {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; z-index: 2;
+  max-width: calc(100% - 28px); width: max-content; padding: 9px 16px; border-radius: 8px; border: 2px solid;
+  font-size: 16px; font-weight: 700; line-height: 1.3; text-align: center; pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+}
+.banner[data-kind=stuck] { background: #3d100c; border-color: #ff6a5c; color: #ffe1dc; }
+.banner[data-kind=stuck]::before { content: "\26A0\FE0E  "; color: #ffd23f; }
+.banner[data-kind=won] { background: #123a1f; border-color: #6fdc8c; color: #e3ffe9; }
+.banner[data-kind=won]::before { content: "\2605  "; color: #ffd23f; }
+.banner.slide { animation: banner-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+@keyframes banner-in { from { transform: translate(-50%, -160%); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* pockets and flags: the bar under the scene */
+.carry {
+  display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0; padding: 8px 12px; min-height: 46px; align-items: center;
+  background: #1d2029; color: #e9e6da; border: 1px solid #2c2f3b; border-radius: 0 0 10px 10px;
+}
+.carry div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.carry dt { color: #a5a9b8; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.carry dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; font-weight: 600; overflow-wrap: anywhere; min-height: 28px; align-items: center; }
+.slot, .flag {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 4px; border-radius: 6px;
+  background: #2a2e3a; border: 1px solid #454a5a; font-size: 13.5px;
+}
+.flag { color: #cfe3ff; font-weight: 500; }
+.slot.incoming .ic { visibility: hidden; }
+.ic { width: 24px; height: 24px; flex: none; overflow: visible; color: #c9d2e6; }
+.flyer { position: fixed; z-index: 10; width: 28px; height: 28px; pointer-events: none; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6)); }
+
+@media (prefers-reduced-motion: reduce) {
+  #map, #map *, .banner, .flyer { animation: none !important; transition: none !important; }
+  #map .item.can .halo, #map .action.can .halo { opacity: 0.3; }
+  #map .opening.lit .o-glow { opacity: 0.45; }
+}
+
 
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.carry { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
-.carry div { display: flex; gap: 6px; min-width: 0; }
-.carry dt { color: var(--muted); }
-.carry dt::after { content: ":"; }
-.carry dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 #status { margin: 0; font-size: 17px; font-weight: 600; }
 #status[data-kind=won] { color: var(--won); }
 #status[data-kind=stuck], #status[data-kind=error] { color: var(--stuck); }
@@ -187,5 +358,5 @@ footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
 @media (max-width: 860px) {
   body { padding: 14px 16px 24px; }
   main { grid-template-columns: minmax(0, 1fr); }
-  .map-scroll { max-height: 55vh; }
+  .map-scroll { max-height: 62vh; }
 }
