@@ -1,4 +1,6 @@
-// Browser smoke test of the page: node web/tests/smoke.mjs [--browser chrome|edge] [--shots DIR]
+// Browser smoke test of the page: node web/tests/smoke.mjs [--browser chrome|edge] [--shots DIR] [--dir DIR --path SUBPATH]
+// Sub-path check: --dir PARENT --path softlock/ serves PARENT (it needs an index.html) and opens
+// http://127.0.0.1:8765/softlock/, to confirm that every URL of the page is relative.
 // Starts `softlock serve --port 8765`, drives headless Chrome or Edge over the DevTools
 // protocol and plays the first level. Not part of `node --test`: it needs a real browser.
 // Exit codes: 0 ok, 1 an assertion failed, 3 no browser found.
@@ -10,7 +12,7 @@ import { findBrowser, killTree, launch, sleep } from './cdp.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PORT = 8765;
-const BASE = `http://127.0.0.1:${PORT}/`;
+const BASE = `http://127.0.0.1:${PORT}/${(process.argv.includes('--path') ? process.argv[process.argv.indexOf('--path') + 1] : '').replace(/^\/+/, '')}`;
 
 function option(name) {
   const i = process.argv.indexOf(name);
@@ -52,7 +54,7 @@ async function main() {
     console.log('smoke: no Chrome or Edge found');
     return 3;
   }
-  const server = startServer();
+  const server = startServer(PORT, option('--dir') ?? null);
   let bare = null;
   const bareDir = join(ROOT, '.tmp', 'smoke-site-without-vendor');
   let page = null;

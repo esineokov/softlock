@@ -185,6 +185,24 @@ The verdict is `OK` (no trap states), `SOFTLOCK` (the start is winnable, but tra
 claim about softlocks is made). Other queries in `checks.py` give the shortest walkthrough, the
 path to each fatal move, and rooms or items that are never reached.
 
+### The same queries in the browser
+
+The page runs the queries above unchanged. `softlock web` writes `web/queries.js` from the same
+Python constants (`MARK_WINNABLE_SEED`, `MARK_WINNABLE_STEP`, `Q_TRAPS`, `Q_FATAL_MOVES`,
+`Q_REASON`, `Q_REASON_CHANGED` and the page's own move and map queries), so the Cypher text is
+not written twice. The same text therefore runs in two Relate builds: the Python package
+(`relate-db`) in the command line, and the WebAssembly build (`@relate/relate-wasm`) in the page.
+
+The WASM build cannot open a `graph.json` store directly, so `softlock web` exports each level
+as JSON (`web/data/`) and the page re-creates the graph in an in-memory Relate database with
+`UNWIND ... CREATE`. That loader Cypher (index creation, `UNWIND ... CREATE`, `REMOVE n._i`)
+lives in `web/engine.js`; it only loads data and draws no conclusion. `winnable` is not shipped:
+the exported data has no marks, and the browser computes them by running `MARK_WINNABLE_SEED` and
+`MARK_WINNABLE_STEP` in Relate. JavaScript keeps the current state and formats text; it does not
+search the graph. A test (`tests/test_web_parity.py`, seven levels) runs the page's engine under
+Node and requires the same verdict, trap states and fatal moves as the Python build; it is
+skipped when Node is not installed, unless `SOFTLOCK_REQUIRE_NODE=1` (CI sets it).
+
 ### Repeat any conclusion by hand
 
 The committed stores can be queried without SoftLock. With the Relate CLI (a separate download
@@ -305,6 +323,25 @@ built the-well: 25 states -> stores\levels\the-well
 Exit codes: `0` clean, `1` a level has a softlock or cannot be won, `2` `INCOMPLETE` or a
 failure (bad YAML, stale store). With `--expect FILE`, findings that match the file do not fail
 the run; any mismatch exits with `1`.
+
+### Play it in the browser
+
+```
+$ softlock serve
+serving web at http://127.0.0.1:8000/ (Ctrl-C to stop)
+```
+
+Open the printed address. Nothing is installed in the browser and no server logic runs: `softlock
+serve` only hands out the files of `web/`, and Relate itself runs inside the page as WebAssembly.
+You play a level with the mouse (click a move, `Undo`, `Restart`; pick a level and its version
+"with the trap" or "fixed"), press `Check level` to get the verdict with the trap rooms in red and
+the fatal move with its reason (`Play it` replays the way into the trap), or `Show walkthrough`
+for a way to win. The list "Queries run by Relate in this tab" shows every Cypher query that
+produced what is on screen, with its text.
+
+![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
+
+Live page: <not published yet>
 
 ### Walkthroughs and explanations
 
@@ -475,10 +512,17 @@ Single edits that remove every softlock:
 `.github/workflows/softlock.yml` runs on every push and pull request: install,
 `softlock check levels --stores stores --verify-store` (the real levels must be clean and their
 stores fresh), `softlock check levels-broken --expect levels-broken/expected.yaml` (the
-broken levels must produce exactly the expected findings), and `pytest -q`. A level edit that
+broken levels must produce exactly the expected findings), `softlock web --check` (the data
+of the page is up to date), `node --test "web/tests/*.test.mjs"` (the page's JavaScript tests,
+Node 22), and `pytest -q`. A level edit that
 introduces a softlock fails the `Check levels` step, with the report in the job log.
 
-The workflow has been run on GitHub Actions (`ubuntu-latest`, Python 3.12, 24 November 2026):
+The `softlock web --check` and Node steps were added after the GitHub run described next and
+have not run on GitHub yet; they pass locally. `.github/workflows/pages.yml` publishes `web/` to
+GitHub Pages, but only when started by hand (`workflow_dispatch`); it builds nothing and it has
+never been run.
+
+The first version of the workflow (without these two steps) has been run on GitHub Actions (`ubuntu-latest`, Python 3.12, 24 November 2026):
 `main` passes, including opening the committed stores that were built on Windows, and the
 `demo/trap` branch, which moves the only key of `one-key-two-doors` behind a door that eats
 it, fails at `Check levels` with the softlock report shown at the top of this page. The same
@@ -492,6 +536,8 @@ commands also pass locally on Windows 11.
 | `levels-broken/` | Deliberately broken versions, plus `expected.yaml` with the verdict and fatal moves checked by hand. |
 | `levels-extra/` | Illustrative levels used in this README (for example the slow `solve` case); the CI workflow does not check them and they have no committed stores. |
 | `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
+| `web/` | The browser page. `web/data/` is derived from `levels/` and `levels-broken/` by `softlock web` and checked in CI by `softlock web --check`; `web/queries.js` is generated from the Python query constants. Neither is edited by hand. |
+| `web/vendor/relate-wasm/` | Relate for WebAssembly, vendored unmodified (see the disclosure below). |
 | `bench/results.md` | The measured result below. |
 
 The YAML files are the source of truth. A store is derived data: `softlock build <folder>`
@@ -543,6 +589,19 @@ Read this with its limits:
   by unit tests only.
 
 ## Limits
+
+- The page loads levels of up to 2,000 states (`WEB_MAX_STATES`); `softlock web` refuses larger
+  or `INCOMPLETE` levels. It is a static page and must be served over http (`softlock serve`, or
+  any static server). Opening `index.html` from disk was not tried and is not supported.
+- Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
+  25 November 2026): Chrome and Edge only. The other browsers were not tested here.
+
+  | Browser | Version | Result |
+  |---|---|---|
+  | Chrome | 157.0.8103.80 | pass (also under the sub-path `/softlock/`) |
+  | Edge | 158.0.4370.33 | pass (also under the sub-path `/softlock/`) |
+  | Firefox | not installed | not tested |
+  | Safari | not available on Windows | not tested |
 
 - Only level logic: rooms, items, flags, doors, actions. No physics, movement skill, combat,
   timers, randomness or enemies. A softlock that depends on any of these is out of scope.
@@ -599,6 +658,11 @@ person or an agent can re-run on that store.
   [`pytest`](https://pytest.org/) (MIT) for tests. The Relate CLI (Apache-2.0) was used once to
   create the empty JSON-codec store template; it is optional and only needed to query the
   stores by hand.
+- The browser page runs [`@relate/relate-wasm`](https://www.npmjs.com/package/@relate/relate-wasm)
+  1.2.0 (Apache-2.0, the `license` field of its `package.json`; the npm tarball ships no LICENSE
+  file), vendored unmodified in `web/vendor/relate-wasm/` with its version, checksums and how it
+  was obtained in that folder's `README.md`. No CDN, no bundler and no other JavaScript
+  dependency; the page makes requests only to its own origin.
 - All levels in `levels/` and `levels-broken/` were written for this project; the benchmark
   levels are generated by `src/softlock/gen.py`.
 
