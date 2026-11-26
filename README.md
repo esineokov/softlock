@@ -339,10 +339,17 @@ serving web at http://127.0.0.1:8000/ (Ctrl-C to stop)
 
 Open the printed address. Nothing is installed in the browser and no server logic runs: `softlock
 serve` only hands out the files of `web/`, and Relate itself runs inside the page as WebAssembly.
-You play a level with the mouse (click a move, `Undo`, `Restart`; pick a level and its version
-"with the trap" or "fixed"), press `Check level` to get the verdict with the trap rooms in red and
-the fatal move with its reason (`Play it` replays the way into the trap), or `Show walkthrough`
-for a way to win. `Random level` loads one of 30 generated levels, never the one already shown
+The level is shown as a small dungeon seen from above: stone rooms joined by corridors, doors
+with a sign for what they need, a portcullis for a flag, items on the floor, a lever, a drop
+marked with chevrons where there is no way back, and a hooded traveller with a lantern who walks
+where you send him. All of it is original inline SVG drawn for this project (no images, sprites
+or fonts are loaded); the placing of rooms and corridors is computed from the level's graph.
+You play with the mouse or the keyboard (click a lit passage, an item or the lever on the map,
+or a move in the list; `Undo`, `Restart`; pick a level and its version "with the trap" or
+"fixed"). The scene shows nothing about traps until you press `Check level`: then the verdict
+appears, trap rooms fill with red mist, a warning sign marks a fatal move, and walking into a trap
+turns the room red with the words "You are stuck" over it (`Play it` replays the way into the
+trap). `Show walkthrough` gives a way to win. `Random level` loads one of 30 generated levels, never the one already shown
 (15 with a softlock and 15 without); a generated level has a single version. The 30 levels come from the
 same seeded generator as the benchmark and are chosen at export time by Python, but the page learns
 nothing from that choice: whether a level has a trap is found in the browser by Relate when you press
@@ -606,7 +613,7 @@ Read this with its limits:
   make the tab unresponsive during `Check level`; the shipped demo levels have at most 6 fatal
   moves.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
-  25 November 2026): Chrome and Edge only. The other browsers were not tested here.
+  26 November 2026): Chrome and Edge only. The other browsers were not tested here.
 
   | Browser | Version | Result |
   |---|---|---|
