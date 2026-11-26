@@ -14,7 +14,7 @@ const MIN_GAP = 22; // the least width of the lanes between two rooms
 const PAD = 20;
 export const WALL = 7, TOP_WALL = 15, CORRIDOR = 18;
 
-const TURN = 5, CROSS = 14, OFF_CENTRE = 2;
+const TURN = 5, CROSS = 14, OFF_CENTRE = 2, CROWDED = 3;
 const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
 
 // ---- the requirement language (softlock.expr), for drawing doors only ----
@@ -268,10 +268,15 @@ function route(grid, a, b) {
     heap.push([cost, seq++, x, y, d]);
   };
   const free = (p) => !solid[p.y * W + p.x] && axis[p.y * W + p.x] === 0;
+  // a doorway right next to another one is cramped: it costs
+  const crowded = (p) => (p.dir % 2 === 0
+    ? (solid[(p.y - 1) * W + p.x] || solid[(p.y + 1) * W + p.x])
+    : (solid[p.y * W + p.x - 1] || solid[p.y * W + p.x + 1])) ? CROWDED : 0;
   // a corridor from a room back to itself leaves through the top wall and returns through a side
   const loop = a === b;
-  for (const p of ports(a)) if (free(p) && (!loop || p.dir === 3)) offer(p.x, p.y, p.dir, p.cost, -1);
-  const ends = new Map(ports(b).filter((p) => free(p) && (!loop || p.dir % 2 === 0)).map((p) => [key(p.x, p.y, (p.dir + 2) % 4), p.cost]));
+  for (const p of ports(a)) if (free(p) && (!loop || p.dir === 3)) offer(p.x, p.y, p.dir, p.cost + crowded(p), -1);
+  const ends = new Map(ports(b).filter((p) => free(p) && (!loop || p.dir % 2 === 0))
+    .map((p) => [key(p.x, p.y, (p.dir + 2) % 4), p.cost + crowded(p)]));
   let done = null;
   while (heap.size) {
     const [cost, , x, y, d] = heap.pop();
@@ -461,7 +466,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
     }
     return {
       name: r.name, x, y, w, h, inner, tiles, goal: r.name === goalRoom, start: r.name === startRoom,
-      hero: { x: x + w / 2 + 8, y: inner.y + inner.h / 2 + 15 }, plate: { x: inner.x + 4, y: inner.y + 4 },
+      hero: { x: x + w / 2, y: inner.y + inner.h / 2 + 20 }, plate: { x: inner.x + 4, y: inner.y + 4 },
       exit: { x: x + w - WALL - 24, y: inner.y + 26 },
     };
   });

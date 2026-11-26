@@ -107,6 +107,13 @@ main {
 #map .r-lit { fill: #aab0c6; }
 #map .r-bricks { fill: none; stroke: #474c5d; stroke-width: 1; }
 #map .r-edge { fill: none; stroke: #2a2823; stroke-width: 1.6; }
+#map .r-crack { fill: none; stroke: #4b473d; stroke-width: 0.9; stroke-linecap: round; opacity: 0.8; }
+#map .torch-light { opacity: 0.55; animation: dg-breathe 2.3s ease-in-out infinite; }
+#map .torch-arm { fill: #23201a; }
+#map .torch-flame path { fill: #ff9d3c; stroke: #15110a; stroke-width: 0.7; }
+#map .torch-flame .core { fill: #fff2b0; stroke: none; }
+#map .torch-flame { animation: dg-flame 1.3s ease-in-out infinite; }
+#map .torch-flame.b { animation-delay: -0.6s; }
 #map .room.doom .r-edge { fill: rgba(214, 40, 28, 0.26); stroke: #ff6a5c; stroke-width: 2.4; }
 #map .start-mark ellipse, #map .start-mark path { fill: none; stroke: #efe5c4; stroke-width: 1.3; opacity: 0.5; }
 #map .start-mark ellipse:first-child { stroke-dasharray: 3.5 2.5; }
@@ -235,6 +242,7 @@ main {
 #map .fx-burst circle { fill: #fff7c2; transform-box: fill-box; transform-origin: center; animation: dg-grow 1s ease-out forwards; }
 #map .fx-burst path { stroke: #ffe27a; stroke-width: 3.2; stroke-linecap: round; animation: dg-rays 1s ease-out forwards; }
 
+@keyframes dg-flame { 0%, 100% { opacity: 1; } 45% { opacity: 0.72; } }
 @keyframes dg-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.7px); } }
 @keyframes dg-step { 0%, 100% { transform: translateY(0) rotate(-2.5deg); } 50% { transform: translateY(-2.2px) rotate(2.5deg); } }
 @keyframes dg-foot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.6px); } }
@@ -360,3 +368,10 @@ footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
   main { grid-template-columns: minmax(0, 1fr); }
   .map-scroll { max-height: 62vh; }
 }
+
+/* narrow screens: the words go under the scene instead of over it */
+@media (max-width: 860px) {
+  .banner { position: static; transform: none; width: auto; max-width: none; border-radius: 0; border-width: 2px 0; box-shadow: none; font-size: 15px; }
+  .banner.slide { animation: banner-fade 0.4s ease-out both; }
+}
+@keyframes banner-fade { from { opacity: 0; } to { opacity: 1; } }

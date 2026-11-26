@@ -119,7 +119,20 @@ function drawRoom(r) {
   for (const t of r.tiles) {
     g.append(s('rect', { class: 'r-tile', x: n1(t.x + 0.6), y: n1(t.y + 0.6), width: n1(t.w - 1.2), height: n1(t.h - 1.2), rx: 1.5, fill: FLOOR[t.shade] }));
   }
+  // wear: a crack across some of the lighter tiles
+  r.tiles.forEach((t, i) => {
+    if (t.shade !== 3 || i % 3 !== 0) return;
+    const x = t.x + t.w * 0.25, y = t.y + t.h * 0.3;
+    g.append(s('path', { class: 'r-crack', d: `M${n1(x)},${n1(y)} l${n1(t.w * 0.2)},${n1(t.h * 0.22)} l${n1(t.w * 0.05)},${n1(t.h * 0.28)} m${n1(-t.w * 0.05)},${n1(-t.h * 0.28)} l${n1(t.w * 0.3)},${n1(t.h * 0.05)}` }));
+  });
   g.append(s('rect', { x: inner.x, y: inner.y, width: inner.w, height: 12, fill: 'url(#dg-shade)' }));
+  // two torches on the far wall, and their light on the floor
+  [r.x + 30, r.x + r.w - 30].forEach((x, i) => {
+    g.append(s('ellipse', { class: 'torch-light', cx: x, cy: inner.y + 5, rx: 30, ry: 21, fill: 'url(#dg-glow)' }),
+      s('rect', { class: 'torch-arm', x: x - 1.6, y: r.y + 6.5, width: 3.2, height: 6.5, rx: 1 }),
+      s('g', { class: `torch-flame${i ? ' b' : ''}`, transform: at(x, r.y + 6.5) },
+        s('path', { d: 'M0,-6.5 Q4,-1.5 0,2 Q-4,-1.5 0,-6.5 Z' }), s('path', { class: 'core', d: 'M0,-3.2 Q1.8,-0.6 0,1.2 Q-1.8,-0.6 0,-3.2 Z' })));
+  });
   g.append(s('rect', { class: 'r-edge', x: inner.x, y: inner.y, width: inner.w, height: inner.h }));
   if (r.start) {
     g.append(s('g', { class: 'start-mark', transform: at(r.hero.x, r.hero.y) },
@@ -458,6 +471,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
   }
 
   async function walk(exit) {
+    const mine = run;
     const { p, points } = walkPath(exit);
     const total = points.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - points[i][0], q[1] - points[i][1]), 0);
     // where the drop of a one-way passage is, as a share of the way
@@ -485,6 +499,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
       placeHero(pt.x, pt.y, { facing: pt.angle === 180 ? -1 : pt.angle === 0 ? 1 : 0 });
       body.setAttribute('transform', hop ? `translate(0 ${n1(-9 * hop)}) scale(${n1(1 - 0.12 * hop)})` : '');
     });
+    if (mine !== run) return;
     body.removeAttribute('transform');
     if (drop !== null) puff(heroAt.x, heroAt.y);
   }
@@ -702,7 +717,6 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     view = next;
     if (moving) {
       targets = new Map(); // nothing can be clicked while the move plays
-      svg.classList.add('busy');
       hideBanner();
       if (move.kind === 'go' && Object.hasOwn(scene.exits, move.ref)) {
         const exit = scene.exits[move.ref];
@@ -738,8 +752,6 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
         await wait(320);
         node.classList.remove('used');
       }
-      if (mine !== run) return;
-      svg.classList.remove('busy');
     }
     if (mine !== run) return;
     standIn(next.hero.room);
