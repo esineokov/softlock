@@ -6,7 +6,8 @@ import { CORRIDOR, TOP_WALL, WALL, pointAt } from './scene.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const NONE = '—';
-const MIN_SCALE = 0.62, MAX_HEIGHT = 600, SPILL = 4000;
+// Name plates are 12 px on the canvas: at MIN_SCALE they are still 10 px on screen.
+const MIN_SCALE = 0.84, MAX_HEIGHT = 664, SPILL = 4000;
 const FLOOR = ['#807a6b', '#777163', '#6f6a5d', '#86806f'];
 const OUTLINE = '#15110a';
 
@@ -200,21 +201,25 @@ function drawDoor(d) {
       s('path', { class: 'd-plank', d: `M-5,${n1(-half / 3)} h10 M-5,${n1(half / 3)} h10` }),
       s('rect', { class: 'd-band', x: -5, y: -half + 2.2, width: 10, height: 2.6 }),
       s('rect', { class: 'd-band', x: -5, y: half - 4.8, width: 10, height: 2.6 }),
+      s('circle', { class: 'd-ring', cx: 0, cy: 0, r: 8 }),
       s('circle', { class: 'd-lock', cx: 0, cy: 0, r: 5 }),
       s('path', { class: 'd-hole', d: 'M0,-1.6 a1.5,1.5 0 1 1 -0.01,0 M-0.9,0.4 L0.9,0.4 L1.3,2.9 L-1.3,2.9 Z' }));
     if (d.tint) leaf.style.color = d.tint;
     body.append(leaf);
   }
-  body.append(s('path', { class: 'd-dead', d: 'M-7,-7 L7,7 M-7,7 L7,-7' }));
-  // what it needs, on a small sign beside the doorway (upright whatever way the corridor runs)
-  const rad = (d.angle * Math.PI) / 180;
-  const side = d.angle === 90 || d.angle === -90 ? 1 : -1;
-  const sign = s('g', { class: 'd-sign', transform: at(d.x + Math.sin(rad) * 23 * side, d.y - Math.cos(rad) * 23 * side) },
-    s('circle', { r: 9.5 }),
-    s('use', { href: `#dg-${d.icon ?? (d.kind === 'gate' ? 'rune' : 'question')}`, x: -7.5, y: -7.5, width: 15, height: 15 }));
+  // What it needs, on a small sign beside the doorway (the scene chose a free spot for it):
+  // an icon for one plain thing, otherwise the requirement as the level file writes it.
+  const sign = s('g', { class: `d-sign${d.label ? ' words' : ''}`, transform: at(d.sign.x, d.sign.y) });
+  if (d.label) {
+    const shown = d.label.length > 16 ? `${d.label.slice(0, 15)}…` : d.label;
+    sign.append(s('rect', { x: n1(-d.sign.w / 2), y: -7, width: n1(d.sign.w), height: 14, rx: 4 }), s('text', { x: 0, y: 2.9 }, shown));
+  } else {
+    sign.append(s('circle', { r: 9.5 }),
+      s('use', { href: `#dg-${d.icon ?? (d.kind === 'gate' ? 'rune' : 'question')}`, x: -7.5, y: -7.5, width: 15, height: 15 }));
+    if (d.count > 1) sign.append(s('text', { class: 'd-count', x: 6, y: 9 }, `×${d.count}`));
+  }
   if (d.tint) sign.style.color = d.tint;
-  const needs = d.needs.length ? d.needs.join(', ') : d.text;
-  const title = s('title', {}, `${d.kind === 'gate' ? 'gate' : 'door'} ${d.exits.join(' / ')}: needs ${needs}`);
+  const title = s('title', {}, `${d.kind === 'gate' ? 'gate' : 'door'} ${d.exits.join(' / ')}${d.needs ? `: needs ${d.needs}` : ''}`);
   g.append(title, body, sign);
   return g;
 }
@@ -507,10 +512,14 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
   // Scrolls the map box so that a room is in sight (when the map is larger than its box).
   function reveal(roomName) {
     const r = refs?.room.get(roomName);
-    if (!scroll || !r || scroll.scrollWidth <= scroll.clientWidth + 1) return;
-    const k = svg.getBoundingClientRect().width / scene.width;
-    const left = Math.max(0, (r.x + r.w / 2) * k - scroll.clientWidth / 2);
-    scroll.scrollTo({ left, behavior: reduced() ? 'auto' : 'smooth' });
+    if (!scroll || !r) return;
+    if (scroll.scrollWidth <= scroll.clientWidth + 1 && scroll.scrollHeight <= scroll.clientHeight + 1) return;
+    // the scene is drawn centred in the svg box, at the scale that fits both ways
+    const box = svg.getBoundingClientRect();
+    const k = Math.min(box.width / scene.width, box.height / scene.height);
+    const left = Math.max(0, (box.width - scene.width * k) / 2 + (r.x + r.w / 2) * k - scroll.clientWidth / 2);
+    const top = Math.max(0, (box.height - scene.height * k) / 2 + (r.y + r.h / 2) * k - scroll.clientHeight / 2);
+    scroll.scrollTo({ left, top, behavior: reduced() ? 'auto' : 'smooth' });
   }
 
   // ---- small effects ----
@@ -619,7 +628,6 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     const c = ref.node.classList;
     c.toggle('open', look.look === 'open' || look.raised === true);
     c.toggle('ready', look.look === 'unlockable');
-    c.toggle('dead', look.dead === true);
     ref.node.dataset.look = look.look === 'gate' ? (look.raised ? 'raised' : 'gate') : look.look;
   }
 
@@ -650,7 +658,6 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     refs.passages.forEach(({ g, hit, ends, p }, i) => {
       const move = targets.get(`passage:${i}`);
       g.classList.toggle('can', Boolean(move));
-      g.classList.toggle('dim', v.hero.stuck && !v.usable.includes(i));
       if (!move) g.classList.remove('hot');
       hit.classList.toggle('can', Boolean(move));
       setButton(hit, move?.label);
@@ -725,7 +732,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
         if (door && was && was.look !== 'open' && was.raised !== true) {
           // what the door takes leaves the pockets and flies to it
           const held = (v, name) => v.pockets.find((p) => p.name === name)?.count ?? 0;
-          const spent = door.door.needs.filter((name) => held(before, name) > held(next, name));
+          const spent = door.door.names.filter((name) => held(before, name) > held(next, name));
           const from = centreOf(slotOf(spent));
           drawPockets(next.pockets);
           if (from && door.door.icon) await fly(door.door.icon, door.door.tint, from, screenOf(door.door.x, door.door.y), 340);

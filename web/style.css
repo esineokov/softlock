@@ -41,7 +41,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0 auto;
   max-width: 1440px;
-  padding: 20px 24px 32px;
+  padding: 16px 20px 32px;
   background: var(--bg);
   color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -56,7 +56,7 @@ h1, h2 { margin: 0; }
 /* header */
 .top {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
-  gap: 6px 24px; margin-bottom: 18px;
+  gap: 4px 24px; margin-bottom: 12px;
 }
 .top h1 { font-size: 26px; letter-spacing: -0.01em; }
 .tagline { flex-basis: 100%; margin: 0; color: var(--muted); }
@@ -79,7 +79,7 @@ input[type=radio] { margin: 0; accent-color: var(--accent); }
 
 /* main: map and play panel */
 main {
-  display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 18px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start;
 }
 .map-box { min-width: 0; }
 .stage { position: relative; }
@@ -134,8 +134,6 @@ main {
 #map .p-joints { stroke: #47443b; stroke-width: 18; stroke-dasharray: 1.4 11.6; }
 #map .passage.can .p-floor { stroke: #7f7968; }
 #map .passage.hot .p-floor { stroke: #a79f84; }
-#map .passage { transition: opacity 0.45s; }
-#map .passage.dim { opacity: 0.32; }
 #map .o-floor { fill: #6d685b; }
 #map .o-post { fill: #24262f; }
 #map .o-glow { fill: #ffd98a; opacity: 0; }
@@ -156,17 +154,21 @@ main {
 #map .d-wood { fill: #a06c34; stroke: #15110a; stroke-width: 1; }
 #map .d-plank { fill: none; stroke: #6b4520; stroke-width: 1; }
 #map .d-band { fill: #4b4f5c; }
-#map .d-lock { fill: currentColor; stroke: #15110a; stroke-width: 0.9; }
+#map .d-lock { fill: #6f7382; stroke: #15110a; stroke-width: 0.9; }
 #map .d-hole { fill: #15110a; }
+#map .d-ring { fill: none; stroke: none; }
+/* a door the hero can open now: a bright gold lock in a gold ring (still, whatever the motion setting) */
+#map .door.ready .d-lock { fill: #ffe27a; stroke: #fff6c9; stroke-width: 1.4; }
+#map .door.ready .d-ring { stroke: #ffd23f; stroke-width: 1.8; }
+#map .door.ready .d-sign circle, #map .door.ready .d-sign rect { stroke: #ffe27a; stroke-width: 2.2; }
 #map .d-leaf { transform-box: fill-box; transform-origin: 50% 0%; transition: transform 0.26s ease-in; }
 #map .door.open .d-leaf { transform: rotate(-82deg); }
-#map .door.ready .d-lock { animation: dg-glint 1.5s ease-in-out infinite; }
-#map .d-dead { display: none; fill: none; stroke: #ff5a4a; stroke-width: 3.2; stroke-linecap: round; }
-#map .door.dead .d-dead { display: block; }
-#map .d-sign circle { fill: #191c25; stroke: currentColor; stroke-width: 1.5; }
+#map .door.ready .d-ring { animation: dg-breathe 1.6s ease-in-out infinite; }
+#map .d-sign circle, #map .d-sign rect { fill: #191c25; stroke: currentColor; stroke-width: 1.5; }
+#map .d-sign text { fill: #f3eedd; font-size: 8px; font-weight: 600; text-anchor: middle; }
+#map .d-sign .d-count { font-size: 8.5px; text-anchor: start; paint-order: stroke; stroke: #14161c; stroke-width: 2.4px; }
 #map .d-sign { transition: opacity 0.3s; }
 #map .door.open .d-sign { opacity: 0; }
-#map .door.dead .d-sign circle { stroke: #ff5a4a; stroke-dasharray: 3 2; }
 #map .g-beam { fill: #20222b; }
 #map .g-bars circle { fill: #aeb5c6; stroke: #15110a; stroke-width: 0.9; }
 #map .g-bars .g-shine { fill: #fff; stroke: none; }
@@ -250,7 +252,6 @@ main {
 @keyframes dg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.2px); } }
 @keyframes dg-halo { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.34; } }
 @keyframes dg-beckon { 0%, 100% { opacity: 0.08; } 50% { opacity: 0.55; } }
-@keyframes dg-glint { 0%, 100% { stroke: #15110a; } 50% { stroke: #fff6c9; stroke-width: 2; } }
 @keyframes dg-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 @keyframes dg-mist { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
 @keyframes dg-drift { 0%, 100% { transform: translateX(-9px); } 50% { transform: translateX(11px); } }
@@ -263,19 +264,18 @@ main {
 @keyframes dg-grow { from { transform: scale(0.3); opacity: 0.95; } to { transform: scale(3.4); opacity: 0; } }
 @keyframes dg-rays { from { stroke-dasharray: 0 14; } 40% { stroke-dasharray: 14 0; } to { stroke-dasharray: 14 0; } }
 
-/* the words over the scene when the player is stuck or out */
+/* the words under the scene when the player is stuck or out: a bar on its bottom edge, so it
+   never covers a room */
 .banner {
-  position: absolute; left: 50%; top: 14px; transform: translateX(-50%); margin: 0; z-index: 2;
-  max-width: calc(100% - 28px); width: max-content; padding: 9px 16px; border-radius: 8px; border: 2px solid;
-  font-size: 16px; font-weight: 700; line-height: 1.3; text-align: center; pointer-events: none;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+  margin: 0; padding: 9px 16px; border: solid; border-width: 2px 0;
+  font-size: 16px; font-weight: 700; line-height: 1.3; text-align: center;
 }
 .banner[data-kind=stuck] { background: #3d100c; border-color: #ff6a5c; color: #ffe1dc; }
 .banner[data-kind=stuck]::before { content: "\26A0\FE0E  "; color: #ffd23f; }
 .banner[data-kind=won] { background: #123a1f; border-color: #6fdc8c; color: #e3ffe9; }
 .banner[data-kind=won]::before { content: "\2605  "; color: #ffd23f; }
-.banner.slide { animation: banner-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
-@keyframes banner-in { from { transform: translate(-50%, -160%); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.banner.slide { animation: banner-in 0.4s ease-out both; }
+@keyframes banner-in { from { clip-path: inset(0 0 100% 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } } /* unrolls downward, never over the scene */
 
 /* pockets and flags: the bar under the scene */
 .carry {
@@ -368,10 +368,3 @@ footer { margin-top: 16px; color: var(--muted); font-size: 13px; }
   main { grid-template-columns: minmax(0, 1fr); }
   .map-scroll { max-height: 62vh; }
 }
-
-/* narrow screens: the words go under the scene instead of over it */
-@media (max-width: 860px) {
-  .banner { position: static; transform: none; width: auto; max-width: none; border-radius: 0; border-width: 2px 0; box-shadow: none; font-size: 15px; }
-  .banner.slide { animation: banner-fade 0.4s ease-out both; }
-}
-@keyframes banner-fade { from { opacity: 0; } to { opacity: 1; } }

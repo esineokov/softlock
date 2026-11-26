@@ -302,7 +302,8 @@ async function main() {
     check(await ev(`document.querySelector('#map .hero').classList.contains('stuck') && document.querySelector('#map g.room[data-room=cellar]').classList.contains('doom')`),
       'the hero is down and the cellar is lit red');
     check(await ev(`!document.querySelector('#banner').hidden && document.querySelector('#banner').textContent`) === STUCK, 'the banner over the scene says stuck');
-    check(await ev(`document.querySelector('#map .door[data-door="kitchen->garden"]').classList.contains('dead')`), 'the garden door is crossed out');
+    check(await ev(`document.querySelector('#map .door[data-door="kitchen->garden"]').dataset.look`) === 'locked'
+      && await ev(`document.querySelectorAll('#map .dead, #map .dim').length`) === 0, 'being stuck judges no door and no corridor');
     await press('#undo');
     check(await ev(`document.querySelector('#banner').hidden && !document.querySelector('#map .hero').classList.contains('stuck') && !document.querySelector('#map .doom')`),
       'undo takes the stuck effects away');
@@ -422,6 +423,16 @@ async function main() {
     check(manorFindings.includes('Fatal move: open hall->cellar'), `manor findings name open hall->cellar (got '${manorFindings}')`);
     check(manorFindings.includes('(fatal in 6 different situations; the shortest is shown)'), 'manor findings carry the count note');
     await shoot('manor-checked', BOTH);
+    // Play it on the manor: stuck in the cellar, yet the other doors and corridors are left alone
+    await press('#findings button.play');
+    check(await text('#status') === STUCK && await hero() === 'cellar', `the manor replay ends stuck in the cellar (got ${await hero()})`);
+    check(await ev(`document.querySelectorAll('#map .dead, #map .dim').length`) === 0
+      && await ev(`[...document.querySelectorAll('#map .door')].map((d) => d.dataset.look).sort().join()`) === 'gate,locked,locked,open',
+      'the manor stuck scene crosses out no door and dims no corridor');
+    check(await ev(`(() => { const b = document.querySelector('#banner').getBoundingClientRect();
+      return [...document.querySelectorAll('#map g.room .r-wall')].every((r) => { const q = r.getBoundingClientRect();
+        return q.bottom <= b.top || q.top >= b.bottom; }); })()`), 'the banner covers no room');
+    await shoot('manor-stuck', [[1280, 720]]);
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
     // 5b. the Random level button: a generated level, no versions, checked by Relate
@@ -461,7 +472,7 @@ async function main() {
         check(await idle(), `the page loads ${name}`);
       }
       check(await levelText() === `random: ${name}`, `the picture level ${name} is shown (got ${await levelText()})`);
-      if (name === 'gen-0130') await press('#check');
+      await press('#check');
       await shoot(name, BOTH);
     }
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
