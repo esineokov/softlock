@@ -102,7 +102,7 @@ def test_committed_site_is_up_to_date(monkeypatch):
 def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
     out = tmp_path / "site"
     assert main(["web", "--out", str(out)]) == 0
-    assert "wrote 38 files to" in capsys.readouterr().out
+    assert "wrote 40 files to" in capsys.readouterr().out
     assert main(["web", "--out", str(out), "--check"]) == 0
     assert capsys.readouterr().out.strip() == "web: up to date"
 
@@ -121,7 +121,7 @@ def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
 
 def test_site_layout_and_index(tmp_path):
     paths = write_site(ROOT / "levels", ROOT / "levels-broken", tmp_path)
-    assert len(paths) == 38 and all(p.is_file() for p in paths)
+    assert len(paths) == 40 and all(p.is_file() for p in paths)
     index = json.loads((tmp_path / "data" / "index.json").read_text(encoding="utf-8"))
     assert index["format"] == 1
     sizes = [e["states"]["fixed"] for e in index["levels"]]

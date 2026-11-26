@@ -47,16 +47,59 @@ fatal move, with every query it ran listed on the page ([details](#play-it-in-th
 
 ![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
 
-## Use case
+## Case study: a real softlock, rebuilt from Nintendo's description
+
+In Metroid: Other M (Wii, 2010) a door in Sector 3 could stay red and locked for good. Nintendo
+published a [support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921)
+with an apology and the exact order of actions: unlock the Ice Beam, go two rooms ahead, defeat
+the enemies that unlock the door at the end of that room, then go back to the Ice Beam room
+instead of through that door. No glitch is needed; every step is a normal move.
+
+`levels-broken/other-m-sector-3.yaml` models that area as rooms, flags and exits, and SoftLock
+finds the same order on its own:
+
+```
+$ softlock check levels-broken/other-m-sector-3.yaml
+other-m-sector-3: SOFTLOCK  (35 states, 15 trap states, 1 fatal move)
+
+Fatal move: go next_room->ice_beam_room#2
+  how to get there: go lava_area->ice_beam_room, do battle_space_pirates, go ice_beam_room->next_room, go next_room->enemy_room, do defeat_enemies, go enemy_room->next_room
+  why: flag 'basement_door_stuck' is now set, but refinery_basement->past_red_door needs it unset
+```
+
+Read it honestly: this is a **reconstruction from the published description**, not a finding in
+the game's data. Nintendo's page gives the order of actions, not the code, so the flag that gets
+stuck and the rooms in between are our assumptions, and the window "door unlocked, not yet passed"
+is written into the level by hand as a second exit along the same corridor (hence `#2`). What the
+example shows is that once a designer writes down which step depends on which, this kind of
+order-of-actions trap is found before anyone plays, with the shortest way into it.
+`levels/other-m-sector-3.yaml` is the same area working as intended (`OK`, 18 states).
+
+The page finds the same move in the browser; below, after `Check level` and `Play it`, the
+traveller is back in the Ice Beam room with `basement_door_stuck` set:
+
+![The page after Play it on other-m-sector-3](docs/page-other-m-sector-3.png)
+
+## Use case, and what it does not cover
 
 A softlock is a state the player can reach but cannot win from, and the game does not say so:
-the last key went into the wrong door, or the player dropped into a pit with no way back.
-A playtest only walks the paths someone thought of, so such a state can stay unnoticed.
+the last key went into the wrong door, a quest step was done in an unforeseen order, or the
+player dropped into a pit with no way back. A playtest only walks the paths someone thought of,
+so such a state can stay unnoticed.
 
-SoftLock is for people whose levels depend on where the player is and what they carry:
-small teams and solo developers, authors of adventure games, puzzle games and metroidvania-like
-maps, and randomizer communities. It runs on every change, locally or in CI, and points at the
-exact move that makes the level unwinnable, with a reason.
+SoftLock checks the **logic** of a level at design time: rooms, items, keys, doors, switches,
+quest flags and the order in which they can be used. It is meant for levels that are built on
+that logic: puzzle games, adventure games, metroidvania-like maps, single dungeons and quests,
+and randomizer logic. It runs on every change, locally or in CI, and points at the exact move
+that makes the level unwinnable, with a reason.
+
+It does not replace playtesting or test bots. A hand count of softlock fixes in public Steam
+patch notes (our own sample of a few dozen games, one rater, November 2026) put item, key, door
+and quest-order logic at roughly 13-20% of the fixes; the larger share came from scripts,
+cutscenes and triggers, physics and collision, menus and input, and saving and loading, none of
+which SoftLock sees. In lock-and-key genres the logic share was higher, about a third. The level
+is also written a second time, as YAML, and can drift from the game; there is no importer from a
+level editor yet.
 
 ## How it uses Relate
 
@@ -205,7 +248,7 @@ as JSON (`web/data/`) and the page re-creates the graph in an in-memory Relate d
 lives in `web/engine.js`; it only loads data and draws no conclusion. `winnable` is not shipped:
 the exported data has no marks, and the browser computes them by running `MARK_WINNABLE_SEED` and
 `MARK_WINNABLE_STEP` in Relate. JavaScript keeps the current state and formats text; it does not
-search the graph. A test (`tests/test_web_parity.py`, nine levels) runs the page's engine under
+search the graph. A test (`tests/test_web_parity.py`, eleven levels) runs the page's engine under
 Node and requires the same verdict, trap states and fatal moves as the Python build; it is
 skipped when Node is not installed, unless `SOFTLOCK_REQUIRE_NODE=1` (CI sets it).
 
@@ -288,6 +331,12 @@ Fatal move: open kitchen->cellar
   how to get there: take key in kitchen
   why: key is spent, but kitchen->garden still needs it
 
+other-m-sector-3: SOFTLOCK  (35 states, 15 trap states, 1 fatal move)
+
+Fatal move: go next_room->ice_beam_room#2
+  how to get there: go lava_area->ice_beam_room, do battle_space_pirates, go ice_beam_room->next_room, go next_room->enemy_room, do defeat_enemies, go enemy_room->next_room
+  why: flag 'basement_door_stuck' is now set, but refinery_basement->past_red_door needs it unset
+
 the-manor: SOFTLOCK  (119 states, 35 trap states, 6 fatal moves)
 
 Fatal move: open hall->cellar  (fatal in 6 different situations; the shortest is shown)
@@ -309,6 +358,10 @@ one-key-two-doors: OK  (10 states, no softlocks)
 
 Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
 
+other-m-sector-3: OK  (18 states, no softlocks)
+
+Shortest walkthrough (9 moves): go lava_area->ice_beam_room, do battle_space_pirates, go ice_beam_room->next_room, go next_room->enemy_room, do defeat_enemies, go enemy_room->refinery_top, do defeat_crustacean_bosses, go refinery_top->refinery_basement, go refinery_basement->past_red_door
+
 the-manor: OK  (353 states, no softlocks)
 
 Shortest walkthrough (9 moves): take key in hall, open hall->study, do pull_lever, go study->hall, go hall->library, take key in library, open library->gallery, go gallery->balcony, go balcony->garden
@@ -322,6 +375,7 @@ Shortest walkthrough (5 moves): go yard->well_bottom, take rope in well_bottom, 
 
 ```
 built one-key-two-doors: 10 states -> stores\levels\one-key-two-doors
+built other-m-sector-3: 18 states -> stores\levels\other-m-sector-3
 built the-manor: 353 states -> stores\levels\the-manor
 built the-well: 25 states -> stores\levels\the-well
 ```
@@ -686,7 +740,10 @@ person or an agent can re-run on that store.
   `THIRDPARTY-NOTICES.md` copied from the upstream repository at its `v1.2.0` tag. No CDN, no bundler and no other JavaScript
   dependency; the page makes requests only to its own origin.
 - All levels in `levels/` and `levels-broken/` were written for this project; the benchmark
-  levels are generated by `src/softlock/gen.py`.
+  levels are generated by `src/softlock/gen.py`. `other-m-sector-3` is a reconstruction of the
+  bug described on Nintendo's public support page (linked in the level file); it uses only room
+  names and the order of actions from that page, no game data, art or code. Metroid is a
+  trademark of Nintendo; this project is not affiliated with Nintendo.
 
 ## License
 

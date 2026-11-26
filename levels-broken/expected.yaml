@@ -2,3 +2,4 @@
 one-key-two-doors: {verdict: SOFTLOCK, fatal_moves: ["open kitchen->cellar"]}
 the-manor: {verdict: SOFTLOCK, fatal_moves: ["open hall->cellar"]}
 the-well: {verdict: SOFTLOCK, fatal_moves: ["go yard->well_bottom"]}
+other-m-sector-3: {verdict: SOFTLOCK, fatal_moves: ["go next_room->ice_beam_room#2"]}

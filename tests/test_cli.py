@@ -6,7 +6,7 @@ from softlock.cli import collect_levels, main
 
 def test_check_fixed_levels_are_clean(capsys):
     assert main(["check", "levels"]) == 0
-    assert capsys.readouterr().out.count(": OK") == 3
+    assert capsys.readouterr().out.count(": OK") == 4
 
 
 def test_check_broken_levels_fail(capsys):
@@ -53,7 +53,7 @@ def test_incomplete_is_exit_2():
 
 def test_collect_levels_skips_expected_and_sorts():
     names = [p.name for p in collect_levels("levels-broken")]
-    assert names == sorted(names) and "expected.yaml" not in names and len(names) == 3
+    assert names == sorted(names) and "expected.yaml" not in names and len(names) == 4
 
 
 def test_build_and_verify_store_in_non_ascii_path(tmp_path, capsys):
@@ -222,3 +222,12 @@ def test_serve_ctrl_c_is_exit_0(tmp_path, monkeypatch, capsys):
     assert main(["serve", "--dir", str(tmp_path), "--port", "0"]) == 0
     captured = capsys.readouterr()
     assert "Traceback" not in captured.err and "serving" in captured.out
+
+
+def test_other_m_case_study_finds_nintendos_order(capsys):
+    # Nintendo's support page: unlock the end door, then go back to the Ice Beam room.
+    assert main(["check", "levels-broken/other-m-sector-3.yaml"]) == 1
+    out = capsys.readouterr().out
+    assert "1 fatal move" in out and "Fatal move: go next_room->ice_beam_room#2" in out
+    assert "do defeat_enemies, go enemy_room->next_room" in out
+    assert main(["check", "levels/other-m-sector-3.yaml"]) == 0

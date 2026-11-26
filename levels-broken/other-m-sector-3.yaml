@@ -1,0 +1,40 @@
+# Case study: a reconstruction of a softlock that Nintendo documented officially.
+# Metroid: Other M (Wii, 2010), "Locked Door in Sector 3",
+# https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921
+#
+# Nintendo's page gives the order of actions, not the game's code:
+#   1. after the large lava area, battle the Space Pirates to unlock the Ice Beam;
+#   2. go to the second room ahead and defeat the enemies there, which unlocks
+#      the door at the end of that room;
+#   3. go back to the Ice Beam room instead of through that door, and a door in
+#      the basement of the Desert Refinery stays red and locked for good.
+# Only that order is modelled here. Room names follow the page; the rooms in
+# between, the flags and how the door gets stuck are our assumptions.
+# `levels/other-m-sector-3.yaml` is the same area as Nintendo meant it to work.
+start: lava_area
+goal: {room: past_red_door}
+rooms:
+  lava_area: {}
+  ice_beam_room: {}
+  next_room: {}
+  enemy_room: {}
+  refinery_top: {}
+  refinery_basement: {}
+  past_red_door: {}
+exits:
+  - {from: lava_area, to: ice_beam_room, both: true}
+  - {from: ice_beam_room, to: next_room, requires: ice_beam}
+  # Going back to the Ice Beam room: harmless, except in the window described
+  # by Nintendo (end door unlocked, not yet passed). The second exit is that
+  # window; it is the same corridor in the game.
+  - {from: next_room, to: ice_beam_room, requires: not end_door_unlocked or end_door_passed}
+  - {from: next_room, to: ice_beam_room, requires: end_door_unlocked and not end_door_passed, sets: basement_door_stuck}
+  - {from: next_room, to: enemy_room, both: true}
+  - {from: enemy_room, to: refinery_top, requires: end_door_unlocked, sets: end_door_passed}
+  - {from: refinery_top, to: enemy_room}
+  - {from: refinery_top, to: refinery_basement, requires: elevator, both: true}
+  - {from: refinery_basement, to: past_red_door, requires: not basement_door_stuck}
+actions:
+  - {id: battle_space_pirates, room: ice_beam_room, sets: ice_beam}
+  - {id: defeat_enemies, room: enemy_room, sets: end_door_unlocked}
+  - {id: defeat_crustacean_bosses, room: refinery_top, sets: elevator}

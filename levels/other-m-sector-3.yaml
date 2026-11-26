@@ -1,0 +1,27 @@
+# Case study, fixed: the same area as `levels-broken/other-m-sector-3.yaml`, but
+# going back to the Ice Beam room changes nothing, as Nintendo meant it to work.
+# Source of the original bug: Metroid: Other M (Wii, 2010), "Locked Door in Sector 3",
+# https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921
+start: lava_area
+goal: {room: past_red_door}
+rooms:
+  lava_area: {}
+  ice_beam_room: {}
+  next_room: {}
+  enemy_room: {}
+  refinery_top: {}
+  refinery_basement: {}
+  past_red_door: {}
+exits:
+  - {from: lava_area, to: ice_beam_room, both: true}
+  - {from: ice_beam_room, to: next_room, requires: ice_beam}
+  - {from: next_room, to: ice_beam_room}
+  - {from: next_room, to: enemy_room, both: true}
+  - {from: enemy_room, to: refinery_top, requires: end_door_unlocked}
+  - {from: refinery_top, to: enemy_room}
+  - {from: refinery_top, to: refinery_basement, requires: elevator, both: true}
+  - {from: refinery_basement, to: past_red_door}
+actions:
+  - {id: battle_space_pirates, room: ice_beam_room, sets: ice_beam}
+  - {id: defeat_enemies, room: enemy_room, sets: end_door_unlocked}
+  - {id: defeat_crustacean_bosses, room: refinery_top, sets: elevator}
