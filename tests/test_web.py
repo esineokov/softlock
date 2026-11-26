@@ -86,6 +86,8 @@ def test_items_and_exits_queries_for_the_map():
     assert both["hall->kitchen"] == both["kitchen->hall"] == "hall<->kitchen"
     assert len(both) == 10 and len(set(both.values())) == 5
     assert {e["passage"] for e in exits if e["id"] == "hall->cellar"} == {None}
+    assert {e["id"]: e["consumes"] for e in exits if e["consumes"]} == {
+        "hall->cellar": ["key"], "hall->study": ["key"], "library->gallery": ["key"]}
     assert {e["id"]: e["door"] for e in exits if e["door"] is not None} == {
         "hall->cellar": "hall->cellar", "hall->study": "hall->study", "library->gallery": "library->gallery"}
     assert actions == [{"id": "pull_lever", "room": "study", "requires": "true", "sets": ["gate_unlocked"],

@@ -18,6 +18,7 @@ function inputOf(graph) {
       exits.push({
         id: n.p.id, src: byI.get(rel('HAS_EXIT', 'b', n.i)[0].a).p.name, dst: byI.get(rel('LEADS_TO', 'a', n.i)[0].b).p.name,
         requires: n.p.requires, passage: n.p.passage ?? null, door: n.p.door ?? null,
+        consumes: rel('CONSUMES', 'a', n.i).map((r) => byI.get(r.b).p.name),
       });
     } else if (has(n, 'Item')) {
       items.push({ id: n.p.id, name: n.p.name, room: byI.get(rel('LIES_IN', 'a', n.i)[0].b).p.name });
@@ -103,6 +104,29 @@ function checkGeometry(scene, input) {
       assert.ok(overlap <= 0, `passages ${s.id} and ${t.id} overlap`);
     }
   }
+  // a door keeps 30 px from every other corridor; its sign covers no other door, sign or corridor
+  const doors = scene.passages.flatMap((p, i) => p.doors.map((d) => ({ d, i })));
+  const gap = ([x, y], s) => Math.hypot(Math.max(Math.min(s.a[0], s.b[0]) - x, 0, x - Math.max(s.a[0], s.b[0])),
+    Math.max(Math.min(s.a[1], s.b[1]) - y, 0, y - Math.max(s.a[1], s.b[1])));
+  const hits = (p, q) => Math.abs(p.x - q.x) < (p.w + q.w) / 2 && Math.abs(p.y - q.y) < (p.h + q.h) / 2;
+  const half = scene.passages[0].width / 2 + 4.5; // a corridor with its walls
+  for (const { d, i } of doors) {
+    assert.ok(d.sign.x - d.sign.w / 2 >= 0 && d.sign.x + d.sign.w / 2 <= scene.width && d.sign.y - d.sign.h / 2 >= 0
+      && d.sign.y + d.sign.h / 2 <= scene.height, `the sign of ${d.id} is inside the canvas`);
+    scene.passages.forEach((p, k) => {
+      for (let j = 1; j < p.points.length; j++) {
+        const s = { a: p.points[j - 1], b: p.points[j] };
+        if (k !== i) assert.ok(gap([d.x, d.y], s) >= 30, `door ${d.id} is ${gap([d.x, d.y], s)} px from corridor ${p.id}`);
+        const band = { x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, w: Math.abs(s.a[0] - s.b[0]) + 2 * half, h: Math.abs(s.a[1] - s.b[1]) + 2 * half };
+        if (k !== i) assert.ok(!hits(d.sign, band), `the sign of ${d.id} lies on corridor ${p.id}`);
+      }
+    });
+    for (const o of doors) {
+      if (o.d === d) continue;
+      assert.ok(!hits(d.sign, { x: o.d.x, y: o.d.y, w: 28, h: 28 }), `the sign of ${d.id} lies on door ${o.d.id}`);
+      assert.ok(!hits(d.sign, o.d.sign), `the signs of ${d.id} and ${o.d.id} overlap`);
+    }
+  }
   for (const it of scene.items) assert.ok(inside(room.get(it.room), [it.x, it.y], 6), `item ${it.id} lies inside ${it.room}`);
   for (const a of scene.actions) assert.ok(inside(room.get(a.room), [a.x, a.y], 6), `action ${a.id} stands inside ${a.room}`);
 }
@@ -151,7 +175,7 @@ test('buildScene the-manor: ten corridors for eighteen exits, one-way drops, doo
   const doors = scene.passages.flatMap((p) => p.doors);
   assert.deepEqual(doors.map((d) => [d.id, d.kind]).sort(), [
     ['balcony->garden', 'gate'], ['hall->cellar', 'door'], ['hall->study', 'door'], ['library->gallery', 'door']]);
-  assert.deepEqual(doors.find((d) => d.id === 'hall->study').needs, ['key']);
+  assert.equal(doors.find((d) => d.id === 'hall->study').needs, 'key');
   assert.equal(doors.find((d) => d.id === 'hall->study').icon, 'key');
   assert.deepEqual(scene.actions.map((a) => [a.id, a.room, a.kind]), [['pull_lever', 'study', 'lever']]);
   assert.equal(scene.rooms.find((r) => r.goal).name, 'garden');
@@ -285,7 +309,6 @@ test('sceneState one-key-two-doors: doors, the key and what can be clicked', asy
   v = s.view();
   assert.deepEqual(looks(v), { 'kitchen->cellar': 'open', 'kitchen->garden': 'locked' });
   assert.deepEqual(v.hero, { room: 'cellar', stuck: false, won: false }, 'not stuck before the check');
-  assert.ok(v.doors.every((d) => !d.dead));
   assert.deepEqual(v.flags, ['open:kitchen->cellar']);
   assert.deepEqual(v.clickable.map((c) => c.target), ['exit:cellar->kitchen']);
 
@@ -293,7 +316,9 @@ test('sceneState one-key-two-doors: doors, the key and what can be clicked', asy
   v = s.view();
   assert.deepEqual(v.hero, { room: 'cellar', stuck: true, won: false });
   assert.deepEqual(v.trapRooms, ['cellar']);
-  assert.deepEqual(v.doors.filter((d) => d.dead).map((d) => d.exit), ['kitchen->garden'], 'the door that can no longer open');
+  // being stuck changes the hero and nothing else: no door or corridor is judged by the page
+  assert.deepEqual(v.doors, [{ exit: 'kitchen->cellar', look: 'open' }, { exit: 'kitchen->garden', look: 'locked' }]);
+  assert.deepEqual(Object.keys(v).sort(), ['clickable', 'doors', 'fatalTargets', 'flags', 'hero', 'items', 'levers', 'pockets', 'trapRooms']);
 });
 
 test('sceneState: fatalTargets are the targets of the moves with fatal = true, after the check', async () => {
@@ -305,7 +330,6 @@ test('sceneState: fatalTargets are the targets of the moves with fatal = true, a
   assert.deepEqual(moves.filter((m) => m.fatal === true).map((m) => m.label), ['open kitchen->cellar']);
   assert.deepEqual(v.fatalTargets, ['exit:kitchen->cellar']);
   assert.deepEqual(v.hero, { room: 'kitchen', stuck: false, won: false });
-  assert.deepEqual(v.usable.sort(), [...new Set(moves.map((m) => s.scene.exits[m.ref].passage))].sort());
   s.play('open kitchen->garden');
   assert.deepEqual(s.view().hero, { room: 'garden', stuck: false, won: true });
 });
@@ -313,7 +337,7 @@ test('sceneState: fatalTargets are the targets of the moves with fatal = true, a
 test('sceneState the-manor: the lever raises the gate; the trap rooms come from the check', async () => {
   const s = await session('levels/the-manor');
   let v = s.view();
-  assert.deepEqual(v.doors.find((d) => d.exit === 'balcony->garden'), { exit: 'balcony->garden', look: 'gate', raised: false, dead: false });
+  assert.deepEqual(v.doors.find((d) => d.exit === 'balcony->garden'), { exit: 'balcony->garden', look: 'gate', raised: false });
   assert.deepEqual(v.levers, [{ id: 'pull_lever', on: false }]);
   for (const label of ['take key in hall', 'open hall->study']) s.play(label);
   v = s.view();
@@ -336,10 +360,62 @@ test('sceneState: a move the scene does not know is not clickable, and nothing e
   const moves = [{ dst: 1, kind: 'go', label: 'go a->b', ref: 'a->b', fatal: false }, { dst: 2, kind: 'do', label: 'do x', ref: 'x', fatal: true }];
   const v = sceneState(scene, { state, moves, itemsLeft: [], checked: true, trapRooms: ['a'] });
   assert.deepEqual(v.clickable.map((c) => c.target), ['exit:a->b']);
-  assert.deepEqual(v.doors, [{ exit: 'a->b', look: 'unlockable', dead: false }], 'an unreadable requirement follows the offered moves');
+  assert.deepEqual(v.doors, [{ exit: 'a->b', look: 'unlockable' }], 'an unreadable requirement follows the offered moves');
   assert.deepEqual(v.pockets, [{ name: 'widget', count: 2 }]);
   assert.deepEqual(v.flags, ['odd flag']);
   assert.deepEqual(v.fatalTargets, []);
   const before = sceneState(scene, { state, moves, itemsLeft: [], checked: false, trapRooms: ['a'] });
   assert.deepEqual([before.hero.stuck, before.trapRooms, before.fatalTargets], [false, [], []]);
+});
+
+// Requirement shapes the shipped levels do not use.
+const exit = (id, src, dst, over = {}) => ({ id, src, dst, requires: 'true', passage: null, door: null, consumes: [], ...over });
+const tiny = (exits, items = []) => buildScene({ layout: { a: [0, 0], b: [1, 0], c: [1, 1] }, rooms: ['a', 'b', 'c'], goalRoom: 'c', startRoom: 'a',
+  items, actions: [], inventory: ['key', 'lantern'], exits });
+const at = (room, inv = [], flags = []) => ({ id: 0, room, inv, flags, goal: false, winnable: true });
+const go = (ref) => ({ dst: 1, kind: 'go', label: `go ${ref}`, ref, fatal: false });
+const doorOf = (scene, id) => scene.passages.flatMap((p) => p.doors).find((d) => d.id === id);
+
+test('buildScene: an exit that only spends an item still has a door', () => {
+  const scene = tiny([exit('a->b', 'a', 'b', { door: 'a->b', consumes: ['key'] }), exit('a->c', 'a', 'c', { door: 'vault' }), exit('b->c', 'b', 'c')]);
+  const d = doorOf(scene, 'a->b');
+  assert.ok(d, 'a door for consumes without requires');
+  assert.deepEqual([d.kind, d.icon, d.needs, d.label], ['door', 'key', 'key', null]);
+  assert.ok(doorOf(scene, 'a->c'), 'a door for a door name alone');
+  assert.deepEqual([doorOf(scene, 'a->c').icon, doorOf(scene, 'a->c').label, doorOf(scene, 'a->c').needs], [null, null, '']);
+  assert.equal(doorOf(scene, 'b->c'), undefined, 'nothing needed, nothing spent: an open arch');
+});
+
+test('sceneState: a door is unlockable only when Relate offers the move through it', () => {
+  const scene = tiny([exit('a->b', 'a', 'b', { requires: 'key', door: 'a->b', consumes: ['key'] }), exit('b->c', 'b', 'c', { requires: 'lantern' })]);
+  const look = (state, moves) => Object.fromEntries(sceneState(scene, { state, moves, itemsLeft: [], checked: false, trapRooms: [] }).doors.map((d) => [d.exit, d.look]));
+  // the key is held, but the level wants more than the requirement text says: no move, no "unlockable"
+  assert.deepEqual(look(at('a', ['key', 'lantern']), []), { 'a->b': 'locked', 'b->c': 'locked' });
+  assert.deepEqual(look(at('a', ['key']), [go('a->b')]), { 'a->b': 'unlockable', 'b->c': 'locked' });
+  // a door somewhere else stays neutral whatever is in the pockets
+  assert.deepEqual(look(at('c', ['key', 'lantern']), []), { 'a->b': 'locked', 'b->c': 'locked' });
+  assert.deepEqual(look(at('b', [], ['open:a->b']), [go('b->c')]), { 'a->b': 'open', 'b->c': 'unlockable' });
+});
+
+test('sceneState: a gate out of the hero\'s room follows the moves; elsewhere it follows its flag', () => {
+  const scene = tiny([exit('a->b', 'a', 'b', { requires: 'power' })]);
+  const gate = (state, moves) => sceneState(scene, { state, moves, itemsLeft: [], checked: false, trapRooms: [] }).doors[0];
+  assert.deepEqual(gate(at('a', [], ['power']), []), { exit: 'a->b', look: 'gate', raised: false });
+  assert.deepEqual(gate(at('a', [], ['power']), [go('a->b')]), { exit: 'a->b', look: 'gate', raised: true });
+  assert.deepEqual(gate(at('c', [], ['power']), []), { exit: 'a->b', look: 'gate', raised: true });
+  assert.deepEqual(gate(at('c'), []), { exit: 'a->b', look: 'gate', raised: false });
+});
+
+test('buildScene: the sign shows an icon only for a plain requirement, else the requirement as written', () => {
+  const scene = tiny([
+    exit('a->b', 'a', 'b', { requires: 'key >= 2' }), exit('a->c', 'a', 'c', { requires: 'not lantern' }),
+    exit('b->c', 'b', 'c', { requires: 'key or lantern' }), exit('c->a', 'c', 'a', { requires: 'lantern' }),
+    exit('c->b', 'c', 'b', { requires: 'power' }),
+  ]);
+  const show = (id) => { const d = doorOf(scene, id); return [d.kind, d.icon, d.count, d.label, d.needs]; };
+  assert.deepEqual(show('a->b'), ['door', 'key', 2, null, 'key ×2']);
+  assert.deepEqual(show('a->c'), ['door', null, 1, 'not lantern', 'not lantern']);
+  assert.deepEqual(show('b->c'), ['door', null, 1, 'key or lantern', 'key or lantern']);
+  assert.deepEqual(show('c->a'), ['door', 'lantern', 1, null, 'lantern']);
+  assert.deepEqual(show('c->b'), ['gate', null, 1, null, 'power']);
 });

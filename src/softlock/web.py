@@ -53,10 +53,12 @@ Q_WEB_ITEMS = """MATCH (i:Item)-[:LIES_IN]->(r:Room)
 RETURN i.id AS id, i.name AS name, r.name AS room ORDER BY room, id"""
 
 # Q_PIC_EXITS plus the passage both directions of a `both: true` exit share, so the page can
-# draw them as one corridor, and the door an exit that spends items opens (flag `open:<door>`).
+# draw them as one corridor, the door an exit that spends items opens (flag `open:<door>`) and
+# what it spends, so a door is drawn for an exit that takes an item without requiring it.
 Q_WEB_EXITS = """MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
+OPTIONAL MATCH (x)-[:CONSUMES]->(k:ItemKind)
 RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.passage AS passage,
-       x.door AS door
+       x.door AS door, collect(k.name) AS consumes
 ORDER BY id"""
 
 # The actions of the level, each with the room it is in, so the page can draw them as objects

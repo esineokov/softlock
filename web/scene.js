@@ -2,16 +2,19 @@
 // doors, items and levers are, and what a state row and its move rows look like on that map.
 // Pure functions, no DOM and no Relate. Nothing here decides what is a trap or which move is
 // possible: sceneState only copies `winnable`, `fatal`, the trap rooms and the offered moves
-// into the picture; the one thing it works out itself is how a door looks (shut, open).
+// into the picture. A door the hero stands at is drawn ready only when a move through it is
+// offered; the requirement text is read for the sign beside the door and for a gate far away.
 
 // ---- sizes (canvas pixels) ----
 const ROOM_COLS = 5, ROOM_ROWS = 3; // a room covers 5 x 3 cells of the routing grid
-const COL_W = 30, ROW_H = 38; // so a room is 150 x 114
-const STUB = 18; // the strip next to a wall: corridors only leave or enter a room through it
+const COL_W = 28, ROW_H = 38; // so a room is 140 x 114
+const STUB = 16; // the strip next to a wall: corridors only leave or enter a room through it
 const LANE = 28; // a corridor lane between rooms; a lane no corridor runs along takes no space
 const LANES = 4, OUTER = 2; // lanes between two rooms; lanes around the whole map
-const MIN_GAP = 22; // the least width of the lanes between two rooms
-const PAD = 20;
+const MIN_GAP = 12; // the least width of the lanes between two rooms
+const PAD = 6;
+const DOOR_CLEAR = 30; // from a door to any corridor but its own
+const SIGN = 20; // the round sign beside a door
 export const WALL = 7, TOP_WALL = 15, CORRIDOR = 18;
 
 const TURN = 5, CROSS = 14, OFF_CENTRE = 2, CROWDED = 3;
@@ -492,31 +495,91 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
       fallback = true;
     }
     const length = lengthOf(points);
-    const back = points.slice().reverse();
     const doors = [];
     for (const e of g.exits) {
       const forward = e.src === a && (e.dst === b) && (a !== b || e === g.exits[0]);
       sceneExits[e.id] = { id: e.id, src: e.src, dst: e.dst, requires: e.requires, door: e.door ?? null, passage: index, forward };
       const parsed = parse(e.requires);
-      if (parsed && parsed.names.length === 0) continue; // nothing needed: an open arch
+      const spends = [...new Set(e.consumes ?? [])];
+      // nothing needed, nothing spent, no door named: an open arch
+      if (parsed && parsed.names.length === 0 && spends.length === 0 && e.door == null) continue;
       const same = e.door != null ? doors.find((d) => d.door === e.door) : null;
       if (same) { // one door both ways: it stands in the middle
         same.exits.push(e.id);
-        Object.assign(same, pointAt(points, longestMiddle(points)));
+        same.middle = true;
         continue;
       }
-      const needs = parsed ? parsed.names : [];
-      const item = needs.find((n) => itemNames.has(n)) ?? null;
-      const at = pointAt(forward ? points : back, Math.min(STUB / 2, length / 2));
+      // The sign: an icon when the door needs one plain thing (`key`, `key >= 2`, or it only
+      // spends one kind of item); any other requirement is shown as it is written.
+      const text = String(e.requires);
+      const plain = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:>=\s*(\d+))?\s*$/.exec(text);
+      let name = null, count = 1, label = null, needs = '';
+      if (parsed && parsed.names.length === 0) {
+        if (spends.length === 1) [name] = spends;
+        else if (spends.length > 1) label = `spends ${spends.join(', ')}`;
+      } else if (parsed && plain && parsed.names.length === 1) {
+        name = plain[1];
+        count = plain[2] === undefined ? 1 : Number(plain[2]);
+      } else {
+        label = text;
+      }
+      if (name) needs = count > 1 ? `${name} ×${count}` : name;
+      else if (label) needs = label;
+      const item = name !== null && itemNames.has(name);
       doors.push({
-        id: e.id, exits: [e.id], door: e.door ?? null, kind: !parsed || item ? 'door' : 'gate', needs, text: String(e.requires),
-        icon: item ? iconKind(item) : null, tint: item ? tintOf(item) : null, x: at.x, y: at.y, angle: at.angle,
+        id: e.id, exits: [e.id], door: e.door ?? null, kind: name !== null && !item ? 'gate' : 'door', text, needs, label, count,
+        names: [...new Set([...(parsed ? parsed.names : []), ...spends])],
+        icon: item ? iconKind(name) : null, tint: item ? tintOf(name) : null, forward, middle: false,
       });
     }
     const oneWay = g.exits.length === 1;
     const ledge = oneWay ? pointAt(points, Math.max(longestMiddle(points), Math.min(length, STUB + 14))) : null;
     const id = g.exits[0].passage ?? (oneWay ? g.exits[0].id : g.exits.map((e) => e.id).join(' / '));
     return { id, a, b, exits: g.exits.map((e) => e.id), oneWay, points, length, width: CORRIDOR, doors, ledge, fallback };
+  });
+
+  // Where each door stands on its corridor: by the room it is opened from (a door both ways:
+  // in the middle), moved along until it is clear of every other corridor and door and its
+  // sign, on one side or the other, covers nothing.
+  const segments = passages.flatMap((p, i) => p.points.slice(1).map((q, k) => ({ i, a: p.points[k], b: q })));
+  const away = (x, y, s) => Math.hypot(Math.max(Math.min(s.a[0], s.b[0]) - x, 0, x - Math.max(s.a[0], s.b[0])),
+    Math.max(Math.min(s.a[1], s.b[1]) - y, 0, y - Math.max(s.a[1], s.b[1])));
+  const overlap = (p, q) => Math.abs(p.x - q.x) < (p.w + q.w) / 2 && Math.abs(p.y - q.y) < (p.h + q.h) / 2;
+  const band = (s, pad) => ({ x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, w: Math.abs(s.a[0] - s.b[0]) + 2 * pad, h: Math.abs(s.a[1] - s.b[1]) + 2 * pad });
+  const HALF = CORRIDOR / 2 + 4.5;
+  const placed = [];
+  passages.forEach((p, i) => {
+    for (const d of p.doors) {
+      const pts = d.forward || d.middle ? p.points : p.points.slice().reverse();
+      const first = d.middle ? longestMiddle(pts) : Math.min(STUB / 2, p.length / 2);
+      const tries = [first];
+      for (let step = 5; step < p.length; step += 5) {
+        if (first + step <= p.length - STUB / 2) tries.push(first + step);
+        if (d.middle && first - step >= STUB / 2) tries.push(first - step);
+      }
+      const size = d.label ? { w: Math.min(d.label.length, 16) * 4.5 + 12, h: 14 } : { w: SIGN, h: SIGN };
+      let best = null;
+      for (const t of tries) {
+        const at = pointAt(pts, t);
+        const clear = Math.min(...segments.filter((s) => s.i !== i).map((s) => away(at.x, at.y, s)), Infinity);
+        const upright = at.angle === 90 || at.angle === -90;
+        const off = HALF + (upright ? size.w : size.h) / 2 + 1;
+        const signs = (upright ? [1, -1] : [1, -1]).map((side) => ({ x: at.x + (upright ? side * off : 0), y: at.y + (upright ? 0 : side * off), ...size }));
+        const free = (sign) => sign.x - sign.w / 2 >= 0 && sign.y - sign.h / 2 >= 0 && sign.x + sign.w / 2 <= px.size && sign.y + sign.h / 2 <= py.size
+          && !segments.some((s) => overlap(sign, band(s, s.i === i ? HALF - 0.5 : HALF)))
+          && !sceneRooms.some((r) => overlap(sign, { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w - 4, h: r.h - 4 }))
+          && !placed.some((o) => overlap(sign, { x: o.x, y: o.y, w: 28, h: 28 }) || overlap(sign, o.sign));
+        const sign = signs.find(free) ?? null;
+        const ok = clear >= DOOR_CLEAR && sign && !placed.some((o) => Math.hypot(o.x - at.x, o.y - at.y) < 28 || overlap(o.sign, { x: at.x, y: at.y, w: 28, h: 28 }));
+        const score = (ok ? 1e6 : 0) + (sign ? 1e3 : 0) + Math.min(clear, DOOR_CLEAR);
+        if (!best || score > best.score) best = { score, at, sign: sign ?? signs[0] };
+        if (ok) break;
+      }
+      Object.assign(d, { x: best.at.x, y: best.at.y, angle: best.at.angle, sign: best.sign });
+      delete d.forward;
+      delete d.middle;
+      placed.push(d);
+    }
   });
 
   const count = new Map();
@@ -529,7 +592,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
     const r = sceneRoom.get(i.room), n = slot(`item ${i.room}`);
     return {
       id: i.id, name: i.name, room: i.room, icon: iconKind(i.name), tint: tintOf(i.name),
-      x: r.inner.x + 17 + (n % 3) * 27, y: r.inner.y + r.inner.h - 15 - Math.floor(n / 3) * 26,
+      x: r.inner.x + 16 + (n % 3) * 26, y: r.inner.y + r.inner.h - 15 - Math.floor(n / 3) * 26,
     };
   });
   const sceneActions = actions.filter((a) => sceneRoom.has(a.room)).map((a) => {
@@ -556,11 +619,15 @@ export function sceneState(scene, { state, moves, itemsLeft, checked, trapRooms 
   const stuck = checked === true && state.goal !== true && state.winnable !== true;
   const offered = new Set(moves.filter((m) => m.kind === 'go').map((m) => m.ref));
 
+  // A door out of the hero's room is ready exactly when Relate offers the move through it. A
+  // door elsewhere is drawn shut unless its `open:` flag is set; a gate elsewhere follows its flag.
   const doors = scene.passages.flatMap((p) => p.doors).map((d) => {
-    const met = meets(d.text, { inv, flags }) ?? d.exits.some((id) => offered.has(id));
-    if (d.kind === 'gate') return { exit: d.id, look: 'gate', raised: met, dead: stuck && !met };
-    const look = d.door != null && flags.includes(`open:${d.door}`) ? 'open' : met ? 'unlockable' : 'locked';
-    return { exit: d.id, look, dead: stuck && look === 'locked' };
+    const can = d.exits.some((id) => offered.has(id));
+    if (d.kind === 'gate') {
+      const here = d.exits.some((id) => scene.exits[id].src === state.room);
+      return { exit: d.id, look: 'gate', raised: here ? can : meets(d.text, { inv, flags }) === true };
+    }
+    return { exit: d.id, look: d.door != null && flags.includes(`open:${d.door}`) ? 'open' : can ? 'unlockable' : 'locked' };
   });
 
   const left = new Set(itemsLeft.map((i) => i.id));
@@ -588,7 +655,6 @@ export function sceneState(scene, { state, moves, itemsLeft, checked, trapRooms 
     items: scene.items.map((i) => ({ id: i.id, visible: left.has(i.id) })),
     levers: scene.actions.filter((a) => a.kind === 'lever').map((a) => ({ id: a.id, on: a.sets.length > 0 && a.sets.every((f) => flags.includes(f)) })),
     clickable,
-    usable: [...new Set(clickable.filter((c) => c.move.kind === 'go').map((c) => scene.exits[c.move.ref].passage))],
     pockets,
     flags,
     trapRooms: checked === true ? [...trapRooms] : [],
