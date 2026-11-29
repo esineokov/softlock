@@ -751,6 +751,8 @@ person or an agent can re-run on that store.
 
 ## AI and third-party disclosure
 
+- Earlier code: none. The project was started during the contest period (first commit on 24 November
+  2026), and no code written before 11 November 2026 was reused. Open-source components are listed below.
 - The code and this README were written with Claude Code (Anthropic's coding agent) under the
   direction of the author.
 - Libraries: [`relate-db`](https://pypi.org/project/relate-db/) 1.2.0 (Apache-2.0), the
