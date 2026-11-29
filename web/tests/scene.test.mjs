@@ -131,7 +131,7 @@ function checkGeometry(scene, input) {
   for (const a of scene.actions) assert.ok(inside(room.get(a.room), [a.x, a.y], 6), `action ${a.id} stands inside ${a.room}`);
 }
 
-for (const name of ['one-key-two-doors', 'the-manor', 'the-well']) {
+for (const name of ['one-key-two-doors', 'other-m-sector-3', 'the-manor', 'the-well']) {
   test(`buildScene ${name}: rooms, passages and doors`, () => {
     for (const set of ['levels-broken', 'levels']) {
       const input = inputOf(read(`${set}/${name}`));
@@ -151,6 +151,14 @@ test('buildScene: every generated level, the largest has 9 rooms', () => {
     checkGeometry(buildScene(input), input);
   }
   assert.equal(most, 9);
+});
+
+test('buildScene: a level of seven columns is folded and fits the stage without scrolling', () => {
+  for (const set of ['levels-broken', 'levels']) {
+    const scene = buildScene(inputOf(read(`${set}/other-m-sector-3`)));
+    assert.ok(scene.width * 0.84 <= 900, `width ${scene.width}`); // MIN_SCALE; the stage is 922 px wide on a 1280 px page
+    assert.ok(scene.height > scene.width / 4, `${scene.width} x ${scene.height}`);
+  }
 });
 
 test('buildScene is deterministic and does not change its input', () => {

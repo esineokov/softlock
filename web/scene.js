@@ -12,7 +12,9 @@ const STUB = 16; // the strip next to a wall: corridors only leave or enter a ro
 const LANE = 28; // a corridor lane between rooms; a lane no corridor runs along takes no space
 const LANES = 4, OUTER = 2; // lanes between two rooms; lanes around the whole map
 const MIN_GAP = 12; // the least width of the lanes between two rooms
+const ROOMY = { rowH: 50, gapX: 60 }; // taller rooms, wider gaps: for a map whose door signs do not fit
 const PAD = 6;
+const MAX_COLS = 6; // a longer map is folded
 const DOOR_CLEAR = 30; // from a door to any corridor but its own
 const SIGN = 20; // the round sign beside a door
 export const WALL = 7, TOP_WALL = 15, CORRIDOR = 18;
@@ -190,6 +192,20 @@ export function arrange(layout, rooms, exits) {
   }
   const rows = [...new Set([...pos.values()].map((p) => p[1]))].sort((a, b) => a - b); // no empty rows
   return Object.fromEntries(rooms.map((n) => [n, [pos.get(n)[0], rows.indexOf(pos.get(n)[1])]]));
+}
+
+// A map of more than MAX_COLS columns is folded like a snake: the rooms run left to right, the
+// next strip of columns right to left under it, so a long corridor of rooms stays on the stage.
+export function fold(layout) {
+  const all = Object.values(layout);
+  const cols = 1 + Math.max(0, ...all.map(([col]) => col));
+  if (cols <= MAX_COLS) return layout;
+  const rows = 1 + Math.max(0, ...all.map(([, row]) => row));
+  const strip = Math.ceil(cols / Math.ceil(cols / MAX_COLS));
+  return Object.fromEntries(Object.entries(layout).map(([name, [col, row]]) => {
+    const n = Math.floor(col / strip), at = col % strip;
+    return [name, [n % 2 ? strip - 1 - at : at, n * rows + row]];
+  }));
 }
 
 class Heap {
@@ -378,12 +394,22 @@ function longestMiddle(points) {
 const TINTS = ['#f2c14e', '#7fd1e8', '#e88bd0', '#9be07a', '#ff9d5c', '#c9a7ff'];
 const BASE_TINT = { key: '#f2c14e', rope: '#d9b77e', gem: '#6fe0f0', lantern: '#ffb454', pouch: '#c98f5e' };
 
-export function buildScene({ layout: given, rooms, exits, items = [], goalRoom = null, startRoom = null, actions = [], inventory = [] }) {
+// The scene at the usual size; when some door or its sign finds no clear place there (several
+// corridors side by side between two rooms), once more with more room, if that helps.
+export function buildScene(input) {
+  const usual = build(input, { rowH: ROW_H, gapX: MIN_GAP });
+  if (usual.crowded === 0) return usual.scene;
+  const roomy = build(input, ROOMY);
+  return roomy.crowded < usual.crowded ? roomy.scene : usual.scene;
+}
+
+function build({ layout: given, rooms, exits, items = [], goalRoom = null, startRoom = null, actions = [], inventory = [] }, { rowH, gapX }) {
+  let crowded = 0; // doors that found no clear place
   const missing = rooms.filter((n) => !Object.hasOwn(given, n));
   if (missing.length) throw new Error(`the level file has no map position for room ${missing.join(', ')}`);
   const spots = new Set(rooms.map((n) => given[n].join(',')));
   if (spots.size < rooms.length) throw new Error('the level file puts two rooms on one map position');
-  const layout = arrange(given, rooms, exits);
+  const layout = fold(arrange(given, rooms, exits));
   const cols = 1 + Math.max(0, ...rooms.map((n) => layout[n][0]));
   const rows = 1 + Math.max(0, ...rooms.map((n) => layout[n][1]));
   const xs = tracks(cols, ROOM_COLS), ys = tracks(rows, ROOM_ROWS);
@@ -418,7 +444,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
       if (prev) (prev[0] === x ? usedX : usedY).add(prev[0] === x ? x : y);
     });
   }
-  const place = (ts, used, size) => {
+  const place = (ts, used, size, minGap) => {
     const w = ts.map((t, i) => (t.kind === 'room' ? size : t.kind === 'stub' ? STUB : used.has(i) ? LANE : 0));
     const gaps = new Map();
     ts.forEach((t, i) => {
@@ -427,7 +453,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
       }
     });
     for (const idx of gaps.values()) {
-      const short = MIN_GAP - idx.reduce((n, i) => n + w[i], 0);
+      const short = minGap - idx.reduce((n, i) => n + w[i], 0);
       if (short > 0) {
         w[idx[0]] += short / 2;
         w[idx[idx.length - 1]] += short / 2;
@@ -441,7 +467,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
     }
     return { start, w, size: at + PAD, mid: (i) => start[i] + w[i] / 2 };
   };
-  const px = place(xs, usedX, COL_W), py = place(ys, usedY, ROW_H);
+  const px = place(xs, usedX, COL_W, gapX), py = place(ys, usedY, rowH, MIN_GAP);
 
   const tintOf = (() => {
     const names = [...new Set([...items.map((i) => i.name), ...inventory])].sort();
@@ -458,7 +484,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
   const itemNames = new Set([...items.map((i) => i.name), ...inventory]);
 
   const sceneRooms = cellRooms.map((r) => {
-    const x = px.start[r.gx], y = py.start[r.gy], w = ROOM_COLS * COL_W, h = ROOM_ROWS * ROW_H;
+    const x = px.start[r.gx], y = py.start[r.gy], w = ROOM_COLS * COL_W, h = ROOM_ROWS * rowH;
     const inner = { x: x + WALL, y: y + TOP_WALL, w: w - 2 * WALL, h: h - TOP_WALL - WALL };
     const tiles = [];
     const tw = inner.w / 6, th = inner.h / 4;
@@ -575,6 +601,7 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
         if (!best || score > best.score) best = { score, at, sign: sign ?? signs[0] };
         if (ok) break;
       }
+      if (best.score < 1e6) crowded++;
       Object.assign(d, { x: best.at.x, y: best.at.y, angle: best.at.angle, sign: best.sign });
       delete d.forward;
       delete d.middle;
@@ -605,11 +632,12 @@ export function buildScene({ layout: given, rooms, exits, items = [], goalRoom =
     };
   });
 
-  return {
+  const scene = {
     width: px.size, height: py.size, rooms: sceneRooms, passages, exits: sceneExits, items: sceneItems, actions: sceneActions,
     inventory: [...inventory].map((name) => ({ name, icon: iconKind(name), tint: tintOf(name) })),
     tints: Object.fromEntries([...itemNames].sort().map((n) => [n, tintOf(n)])),
   };
+  return { scene, crowded };
 }
 
 // What a state row and its move rows look like on the scene. `checked` gates everything that

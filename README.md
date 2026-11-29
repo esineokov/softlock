@@ -422,7 +422,8 @@ The level is shown as a small dungeon seen from above: stone rooms joined by cor
 with a sign for what they need, a portcullis for a flag, items on the floor, a lever, a drop
 marked with chevrons where there is no way back, and a hooded traveller with a lantern who walks
 where you send him. All of it is original inline SVG drawn for this project (no images, sprites
-or fonts are loaded). The rooms are laid out on a grid from the positions in the level file, and
+or fonts are loaded). The rooms are laid out on a grid from the positions in the level file
+(a map of more than six columns is folded, so a long level stays on the stage), and
 one corridor is drawn for each of the level's passages; this drawing step finds nothing out
 about the level. You play with the mouse or the keyboard (click a lit passage, an item or the
 lever on the map, or a move in the list; `Undo`, `Restart`; pick a level and its version "with
