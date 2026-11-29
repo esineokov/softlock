@@ -47,6 +47,23 @@ fatal move, with every query it ran listed on the page ([details](#play-it-in-th
 
 ![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
 
+## Try it
+
+Python 3.12, no server, no account. SoftLock uses no LLM, so no API key is needed.
+
+```
+git clone <this repository> softlock
+cd softlock
+python -m venv .venv
+.venv\Scripts\activate          # Linux or macOS: source .venv/bin/activate
+pip install -e .
+softlock check levels-broken     # four broken levels, four explained traps
+softlock serve                   # the same check in the browser, http://127.0.0.1:8000/
+```
+
+Use `python3` instead of `python` on Linux or macOS. `softlock check levels-broken` exits with 1 on
+purpose: the levels are broken. Details and expected output: [Setup and run](#setup-and-run).
+
 ## Case study: a real softlock, rebuilt from Nintendo's description
 
 In Metroid: Other M (Wii, 2010) a door in Sector 3 could stay red and locked for good. Nintendo
@@ -102,6 +119,14 @@ is also written a second time, as YAML, and can drift from the game; there is no
 level editor yet.
 
 ## How it uses Relate
+
+- **Mode:** directory, with the JSON snapshot codec; one store per level, committed in `stores/`.
+  The browser page uses an in-memory Relate database (WebAssembly) filled from the same levels.
+- **Why this mode:** a verdict stays inspectable next to the level it is about. Anyone can open the
+  store with the Relate CLI, Python or MCP, read-only, and re-run the query behind a verdict.
+- **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the
+  player can reach, joined by the moves between them. A softlock is a move from a state that can
+  still reach the goal to one that cannot.
 
 ### Storage mode
 
@@ -424,8 +449,8 @@ by length and then by move text, without the one already listed; on a level with
 that, some could be missed.
 
 This query can run for minutes when many walks are equally short (measured with `-k 3`: 0.9 s on the
-353-state `the-manor`, but 33 s on the 200-state `levels-extra/two-stacks.yaml`), and Relate has no
-query timeout. So for `N` above 1, `solve` runs it in a child process that loads the level file and
+353-state `the-manor`, but 33 s on the 200-state `levels-extra/two-stacks.yaml`), and the pinned Relate
+1.2.0 has no query timeout. So for `N` above 1, `solve` runs it in a child process that loads the level file and
 builds its own in-memory store. It waits at most `--timeout SECONDS` (1 to 600, default 10), and the
 limit covers the whole child, rebuilding the level's graph included; after that it kills the child and
 prints the shortest walkthrough with the line
@@ -587,12 +612,12 @@ of the page is up to date), `node --test "web/tests/*.test.mjs"` (the page's Jav
 Node 22), and `pytest -q`. A level edit that
 introduces a softlock fails the `Check levels` step, with the report in the job log.
 
-The `softlock web --check` and Node steps were added after the GitHub run described next and
-have not run on GitHub yet; they pass locally. `.github/workflows/pages.yml` publishes `web/` to
+All of these steps, `softlock web --check` and the Node tests included, passed on GitHub Actions
+(`ubuntu-latest`) on 25 and 26 November 2026. `.github/workflows/pages.yml` publishes `web/` to
 GitHub Pages, but only when started by hand (`workflow_dispatch`); it builds nothing and it has
 never been run.
 
-The first version of the workflow (without these two steps) has been run on GitHub Actions (`ubuntu-latest`, Python 3.12, 24 November 2026):
+The first version of the workflow (without those two steps) was run there too (Python 3.12, 24 November 2026):
 `main` passes, including opening the committed stores that were built on Windows, and the
 `demo/trap` branch, which moves the only key of `one-key-two-doors` behind a door that eats
 it, fails at `Check levels` with the softlock report shown at the top of this page. The same
