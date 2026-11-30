@@ -70,6 +70,19 @@ RETURN x.id AS id, r.name AS room, x.requires AS requires,
        collect(DISTINCT f.name) AS sets, collect(DISTINCT k.name) AS consumes
 ORDER BY id"""
 
+# Every state, so the page can draw the whole state graph. `winnable` is null for every state
+# until the states are marked, and for the trap states after that.
+Q_WEB_GRAPH_STATES = """MATCH (s:State)
+RETURN s.id AS id, s.room AS room, s.inv AS inv, s.flags AS flags,
+       s.start AS start, s.goal AS goal, s.winnable AS winnable
+ORDER BY id"""
+
+# Every move of the state graph; `fatal` is the same column as in Q_WEB_MOVES.
+Q_WEB_GRAPH_MOVES = """MATCH (a:State)-[m:MOVE]->(b:State)
+RETURN a.id AS src, b.id AS dst, m.kind AS kind, m.label AS label, m.ref AS ref,
+       CASE WHEN a.winnable = true AND b.winnable IS NULL THEN true ELSE false END AS fatal
+ORDER BY src, dst, label"""
+
 QUERIES: dict[str, str] = {
     "MARK_WINNABLE_SEED": MARK_WINNABLE_SEED,
     "MARK_WINNABLE_STEP": MARK_WINNABLE_STEP,
@@ -93,6 +106,8 @@ QUERIES: dict[str, str] = {
     "Q_WEB_ITEMS": Q_WEB_ITEMS,
     "Q_WEB_EXITS": Q_WEB_EXITS,
     "Q_WEB_ACTIONS": Q_WEB_ACTIONS,
+    "Q_WEB_GRAPH_STATES": Q_WEB_GRAPH_STATES,
+    "Q_WEB_GRAPH_MOVES": Q_WEB_GRAPH_MOVES,
 }
 
 _DUMP_NODES = "MATCH (n) RETURN id(n) AS i, labels(n) AS l, properties(n) AS p"
@@ -199,6 +214,15 @@ def _file_bytes(obj: object) -> bytes:
     return (_json(obj) + "\n").encode("utf-8")
 
 
+def _texts(fixed: Level, broken: Level | None) -> dict:
+    """What the page says about a level; `title` and `source` come from the fixed file if it has them."""
+    def first(key: str) -> str | None:
+        return getattr(fixed, key) or (getattr(broken, key) if broken else None)
+
+    return {"title": first("title"), "source": first("source"),
+            "about": {"fixed": fixed.about, "broken": broken.about if broken else None}}
+
+
 def render_site(levels: Path, broken: Path) -> dict[str, bytes]:
     """Relative path (with `/`) -> file content, for everything `softlock web` writes."""
     fixed = _load_set(levels)
@@ -212,7 +236,7 @@ def render_site(levels: Path, broken: Path) -> dict[str, bytes]:
         g = export_graph(level, "levels")
         files[f"data/levels/{name}.json"] = _file_bytes(g)
         entry = {"name": name, "fixed": f"data/levels/{name}.json", "broken": None,
-                 "states": {"fixed": g["states"]}}
+                 "states": {"fixed": g["states"]}, **_texts(level, bad.get(name))}
         if name in bad:
             b = export_graph(bad[name], "levels-broken")
             files[f"data/levels-broken/{name}.json"] = _file_bytes(b)

@@ -11,6 +11,9 @@
 # Only that order is modelled here. Room names follow the page; the rooms in
 # between, the flags and how the door gets stuck are our assumptions.
 # `levels/other-m-sector-3.yaml` is the same area as Nintendo meant it to work.
+title: "Metroid: Other M, Sector 3"
+about: A door that could lock for good, rebuilt from Nintendo's support page, not from game data.
+source: https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921
 start: lava_area
 goal: {room: past_red_door}
 rooms:

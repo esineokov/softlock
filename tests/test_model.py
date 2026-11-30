@@ -1,6 +1,13 @@
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
+from softlock.checks import analyze
+from softlock.expand import expand
 from softlock.expr import parse
-from softlock.model import load_level, parse_level, LevelError
+from softlock.model import load_level, parse_level, parse_level_text, LevelError
+from softlock.store import build_store, fingerprint
+from softlock.suggest import find_fixes
 
 BASE = {"start": "a", "goal": {"room": "b"}, "rooms": {"a": {"items": ["key"]}, "b": {}},
         "exits": [{"from": "a", "to": "b", "requires": "key", "consumes": "key"}]}
@@ -128,3 +135,113 @@ def test_load_level_errors_start_with_the_path(tmp_path):
     with pytest.raises(LevelError) as e:
         load_level(p)
     assert str(e.value) == f"{p}: top level must be a mapping"
+
+
+# ---- the optional texts: title, about, source ----
+
+TEXTS = {"title": "The well", "about": "A well and a rope.", "source": "https://example.com/a?b=1#c"}
+DEMO = ("one-key-two-doors", "other-m-sector-3", "the-manor", "the-well")
+NINTENDO = "https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921"
+
+
+def test_texts_are_optional():
+    lv = parse_level(BASE, "t")
+    assert (lv.title, lv.about, lv.source) == (None, None, None)
+    lv = parse_level(dict(BASE, **TEXTS), "t")
+    assert {"title": lv.title, "about": lv.about, "source": lv.source} == TEXTS
+    assert lv.name == "t"  # the title is no name
+    empty = parse_level(dict(BASE, title=None, about=None, source=None), "t")  # `title:` with no value
+    assert (empty.title, empty.about, empty.source) == (None, None, None)
+
+
+@pytest.mark.parametrize("key, most, text", [
+    ("title", 60, "x" * 60), ("about", 200, "x" * 200), ("source", 300, "https://" + "x" * 292),
+])
+def test_texts_have_a_length_limit(key, most, text):
+    assert len(text) == most
+    assert getattr(parse_level(dict(BASE, **{key: text}), "t"), key) == text
+    with pytest.raises(LevelError) as e:
+        parse_level(dict(BASE, **{key: text + "x"}), "t")
+    assert str(e.value).startswith(f"{key}: ") and str(most) in str(e.value)
+
+
+@pytest.mark.parametrize("key, value", [
+    *((k, v) for k in ("title", "about") for v in (
+        "", "   ", 5, True, 1.5, ["a"], {"a": 1}, "two\nlines", "two\rlines", "end\n", "a\tb", "a\u2028b", "a\x00b")),
+    *(("source", v) for v in (
+        "", 5, True, ["https://a.b"], "http://a.b", "HTTPS://a.b", "ftp://a.b", "javascript:alert(1)", "a.b", "https://",
+        " https://a.b", "https://a.b ", "https://a b", "https://a\tb", "https://a.b\n", 'https://a.b/"', "https://a.b/'",
+        "https://a\u00a0b", "https://a.b/\x00")),
+])
+def test_bad_texts_are_errors_that_name_the_key(key, value):
+    with pytest.raises(LevelError) as e:
+        parse_level(dict(BASE, **{key: value}), "t")
+    assert str(e.value).startswith(f"{key}: expected ") and repr(value) in str(e.value)
+
+
+def test_text_errors_start_with_the_path(tmp_path):
+    p = tmp_path / "l.yaml"
+    p.write_text("title: yes\nstart: a\ngoal: {room: a}\nrooms: {a: {}}\n")
+    with pytest.raises(LevelError) as e:
+        load_level(p)
+    assert str(e.value) == f"{p}: title: expected one line of 1 to 60 printable characters, got True"
+
+
+def test_texts_only_at_the_top_level():
+    for patch in ({"goal": {"room": "b", "title": "x"}}, {"rooms": {"a": {"about": "x"}, "b": {}}},
+                  {"exits": [{"from": "a", "to": "b", "source": "https://a.b"}]}):
+        with pytest.raises(LevelError, match="unknown key"):
+            parse_level(dict(BASE, **patch), "t")
+
+
+@pytest.mark.parametrize("path", [f"{s}/{n}.yaml" for s in ("levels", "levels-broken") for n in DEMO])
+def test_texts_change_nothing_but_the_description(path):
+    level = load_level(path)
+    plain = replace(level, title=None, about=None, source=None)
+    assert level != plain
+    graph = expand(level)
+    assert graph == expand(plain)
+    prints = []
+    for lv in (level, plain):
+        db = build_store(lv, graph)
+        try:
+            prints.append(fingerprint(db))
+        finally:
+            db.close()
+    assert prints[0] == prints[1]
+    assert analyze(level) == analyze(plain)
+    assert find_fixes(level) == find_fixes(plain)
+    # what `softlock bisect` does with an old version of the file
+    assert parse_level_text(Path(path).read_text(encoding="utf-8"), level.name) == level
+
+
+def test_demo_levels_have_texts():
+    titles = {}
+    for name in DEMO:
+        fixed, broken = load_level(f"levels/{name}.yaml"), load_level(f"levels-broken/{name}.yaml")
+        assert fixed.title == broken.title and fixed.source == broken.source
+        assert fixed.about and broken.about and fixed.about != broken.about
+        for lv in (fixed, broken):  # the page shows it before Check level: the trap is not given away
+            text = f"{lv.title} {lv.about}".lower()
+            assert not any(w in text for w in ("softlock", "trap", "fatal", "stuck", "prove", "winnable", "verdict"))
+        titles[name] = fixed.title
+    assert titles == {"one-key-two-doors": "One key, two doors", "other-m-sector-3": "Metroid: Other M, Sector 3",
+                      "the-well": "The well", "the-manor": "The manor"}
+    case = load_level("levels-broken/other-m-sector-3.yaml")
+    assert case.source == NINTENDO and NINTENDO in Path("README.md").read_text(encoding="utf-8")
+    assert "Nintendo's support page" in case.about and "not from game data" in case.about
+    assert [load_level(f"levels/{n}.yaml").source for n in DEMO if n != "other-m-sector-3"] == [None] * 3
+
+
+def test_demo_texts_count_what_the_level_has():
+    number = {1: "a single key", 2: "two keys", 3: "three keys"}
+    for folder in ("levels", "levels-broken"):
+        manor = load_level(f"{folder}/the-manor.yaml")
+        keys = sum(items.count("key") for items in manor.rooms.values())
+        doors = {e.door for e in manor.exits if e.door}
+        assert len(manor.rooms) == 10 and "Ten rooms" in manor.about
+        assert len(doors) == 3 and "three locked doors" in manor.about and number[keys] in manor.about
+        small = load_level(f"{folder}/one-key-two-doors.yaml")
+        keys = sum(items.count("key") for items in small.rooms.values())
+        assert len({e.door for e in small.exits if e.door}) == 2 and "Two locked doors" in small.about
+        assert number[keys] in small.about

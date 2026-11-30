@@ -14,11 +14,14 @@ MIN_ROOMS, MAX_ROOMS = 5, 9
 MAX_DOORS = 3
 MAX_ONE_WAY = 2
 
+# Room i is always called ROOMS[i]: names are for reading and take nothing from the random numbers.
+ROOMS = ("gatehouse", "armory", "chapel", "crypt", "library", "cistern", "forge", "barracks", "vault")
+
 
 def generate(seed: int) -> Level:
     rng = random.Random(seed)
     n = rng.randint(MIN_ROOMS, MAX_ROOMS)
-    rooms = [f"r{i}" for i in range(n)]
+    rooms = list(ROOMS[:n])
 
     # Connected map: a random spanning tree, every tree edge walkable both ways.
     tree = [(rng.choice(rooms[:i]), rooms[i]) for i in range(1, n)]

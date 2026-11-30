@@ -1,6 +1,8 @@
 # The Manor: two keys, three locked doors. The study holds the lever that
 # unlocks the garden gate; the gallery is the only way to the balcony and the
 # garden. The cellar door also takes a key, but there is nothing behind it.
+title: The manor
+about: Ten rooms, three locked doors, two keys, and a garden gate unlocked by a lever.
 start: hall
 goal: {room: garden}
 rooms:

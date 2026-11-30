@@ -1,3 +1,5 @@
+title: The well
+about: A gem at the bottom of a well, a rope in the shed, and a gate that asks for the gem.
 start: yard
 goal: {room: gate}
 rooms:

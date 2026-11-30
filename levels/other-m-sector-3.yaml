@@ -2,6 +2,9 @@
 # going back to the Ice Beam room changes nothing, as Nintendo meant it to work.
 # Source of the original bug: Metroid: Other M (Wii, 2010), "Locked Door in Sector 3",
 # https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921
+title: "Metroid: Other M, Sector 3"
+about: The same area as Nintendo meant it to work, rebuilt from its support page, not from game data.
+source: https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921
 start: lava_area
 goal: {room: past_red_door}
 rooms:

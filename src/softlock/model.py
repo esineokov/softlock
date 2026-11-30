@@ -15,7 +15,9 @@ from softlock.expr import Expr, ExprError, parse
 RESERVED_PREFIX = "open:"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _KEYWORDS = frozenset({"true", "and", "or", "not"})
-_TOP_KEYS = {"name", "start", "goal", "inventory", "rooms", "exits", "actions"}
+_URL = re.compile(r"https://[^\s\"']+")
+_MAX_TITLE, _MAX_ABOUT, _MAX_SOURCE = 60, 200, 300
+_TOP_KEYS = {"name", "title", "about", "source", "start", "goal", "inventory", "rooms", "exits", "actions"}
 _GOAL_KEYS = {"room", "requires"}
 _ROOM_KEYS = {"items"}
 _EXIT_KEYS = {"from", "to", "requires", "consumes", "sets", "door", "both"}
@@ -62,6 +64,10 @@ class Level:
     exits: tuple[Exit, ...]
     actions: tuple[Action, ...]
     inventory: tuple[str, ...] = ()  # carried from the start, repeated by quantity
+    # Texts for people, shown by the page only: no check, graph or store reads them.
+    title: str | None = None
+    about: str | None = None
+    source: str | None = None
 
     @property
     def item_kinds(self) -> frozenset[str]:
@@ -79,6 +85,29 @@ def _name(value: Any, where: str) -> str:
         raise LevelError(
             f"{where}: invalid name {value!r} (use letters, digits and '_', "
             "not starting with a digit, and not true/and/or/not)"
+        )
+    return value
+
+
+def _line(value: Any, most: int, where: str) -> str | None:
+    if value is None:
+        return None
+    # isprintable: no line break of any kind, no tab, no control character
+    if not isinstance(value, str) or not value.strip() or len(value) > most or not value.isprintable():
+        raise LevelError(f"{where}: expected one line of 1 to {most} printable characters, got {value!r}")
+    return value
+
+
+def _url(value: Any, where: str) -> str | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, str) or len(value) > _MAX_SOURCE
+        or not _URL.fullmatch(value) or not value.isprintable()
+    ):
+        raise LevelError(
+            f"{where}: expected an https:// URL of at most {_MAX_SOURCE} characters "
+            f"without spaces or quotes, got {value!r}"
         )
     return value
 
@@ -144,6 +173,10 @@ def parse_level(data: dict, name: str) -> Level:
     if not isinstance(raw_inventory, list):
         raise LevelError(f"inventory: expected a list of item names, got {raw_inventory!r}")
     inventory = tuple(_name(v, "inventory") for v in raw_inventory)
+
+    title = _line(data.get("title"), _MAX_TITLE, "title")
+    about = _line(data.get("about"), _MAX_ABOUT, "about")
+    source = _url(data.get("source"), "source")
 
     start = _room(rooms, data["start"], "start")
     goal = Goal(
@@ -215,6 +248,7 @@ def parse_level(data: dict, name: str) -> Level:
         name=str(data.get("name") or name),
         start=start, goal=goal, rooms=rooms,
         exits=tuple(exits), actions=tuple(actions), inventory=inventory,
+        title=title, about=about, source=source,
     )
     _check_names(level)
     return level

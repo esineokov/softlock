@@ -1,4 +1,6 @@
 name: one-key-two-doors
+title: One key, two doors
+about: Two locked doors and two keys.
 start: kitchen
 goal: {room: garden}
 rooms:
