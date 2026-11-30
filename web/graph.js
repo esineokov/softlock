@@ -1,6 +1,6 @@
 // Draws the state graph (states.js) as inline SVG under the dungeon: one mark per situation the
 // player can reach, columns by the number of moves from the start. Shape and colour say what a
-// checked state is (circle: the goal can still be reached, square: trap, star: the goal), so it
+// checked state is (circle: the goal can still be reached, diamond: trap, star: the goal), so it
 // is never colour alone. The graph follows the game, and a click on a state takes the game there.
 // Everything shown comes from query rows; level data reaches the DOM as text only.
 import { layoutStates, neighbour, pairKey, placeStates, stateKind, stateLabel, stateText, trail } from './states.js';
@@ -73,9 +73,13 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
   let focusId = null;
   let width = 0;
   let waving = 0; // the timer that ends the wave
+  let seen = null; // waits for the graph to come into sight, to start the wave then
+  let tapped = null; // the state a finger looked at last
 
   function load(next) {
     clearTimeout(waving);
+    seen?.disconnect();
+    tapped = null;
     svg.classList.remove('checked', 'wave');
     rows = next;
     checked = false;
@@ -112,8 +116,19 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     for (const state of rows.states) {
       const g = s('g', { class: `g-state${state.start ? ' start' : ''}${state.goal ? ' goal' : ''}`, 'data-state': state.id, role: 'button', tabindex: '-1' },
         s('circle', { class: 'g-reach' }), s('circle', { class: 'g-ring' }), s('circle', { class: 'g-dot' }), s('rect', { class: 'g-square' }), s('path', { class: 'g-star' }),
-        s('text', { class: 'g-label', 'aria-hidden': 'true' }, stateLabel(state)));
-      g.addEventListener('click', (ev) => { if ((ev.detail ?? 0) <= 1) onPick?.(state.id); });
+        s('text', { class: 'g-label', 'aria-hidden': 'true' }, stateLabel(state, rows.states)));
+      g.addEventListener('click', (ev) => {
+        // a finger on a tight graph only looks; a second tap on the same state goes there
+        if (ev.pointerType === 'touch' && place.stepY > 0 && place.stepY < 18) {
+          if (tapped !== state.id) {
+            tapped = state.id;
+            look(state.id);
+            return;
+          }
+          tapped = null;
+          onPick?.(state.id);
+        } else if ((ev.detail ?? 0) <= 1) onPick?.(state.id);
+      });
       g.addEventListener('pointerenter', () => look(state.id));
       g.addEventListener('pointerleave', () => look(null));
       g.addEventListener('focus', () => { focusId = state.id; look(state.id); });
@@ -156,10 +171,13 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     }
     const r = place.r;
     svg.classList.toggle('words', place.words);
+    svg.style.setProperty('--focus-r', `${n1(r + 8)}px`);
     for (const [id, g] of refs.marks) {
       g.setAttribute('transform', `translate(${n1(place.x(id))} ${n1(place.y(id))})`);
       const [reach, ring, dot, square, starred, label] = g.children;
       label.setAttribute('y', n1(r + 17));
+      const half = place.words ? label.getComputedTextLength() / 2 + 3 : 0, x = place.x(id);
+      label.setAttribute('x', n1(Math.max(half - x, Math.min(0, w - half - x)))); // a long name stays inside the picture
       reach.setAttribute('r', n1(Math.max(r + 1, Math.min(12, place.stepY / 2 || 12, place.stepX / 2 || 12))));
       ring.setAttribute('r', n1(r + 3.5));
       dot.setAttribute('r', n1(r));
@@ -214,6 +232,7 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     byId = new Map(rows.states.map((r) => [r.id, r]));
     checked = true;
     const move = animate && !reduced();
+    const near = inSight(); // asked before anything changes: the question makes the browser apply the styles so far
     const rounds = Math.max(0, ...layout.rounds.values());
     const step = move && rounds ? Math.min(STEP_MS, WAVE_MS / rounds) : 0;
     const last = move ? rounds * step + 260 : 0;
@@ -222,6 +241,7 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
       const round = layout.rounds.get(id);
       g.style.setProperty('--wait', `${Math.round(round === undefined ? last : round * step)}ms`);
     }
+    const trap = (id) => stateKind(byId.get(id), true) === 'trap';
     const fatal = new Set(rows.moves.filter((m) => m.fatal === true).map((m) => refs.byPair.get(pairKey(m.src, m.dst))));
     for (const ref of refs.links) {
       const bad = fatal.has(ref);
@@ -230,15 +250,36 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
         ref.path.setAttribute('pathLength', '1');
         refs.fatal.append(ref.g); // over the other lines
       }
-      const a = layout.rounds.has(ref.link.a), b = layout.rounds.has(ref.link.b);
-      ref.g.classList.toggle('doomed', !a && !b);
+      ref.g.classList.toggle('doomed', trap(ref.link.a) && trap(ref.link.b));
     }
     nameFatal();
     svg.classList.add('checked');
-    svg.classList.toggle('wave', move);
+    svg.classList.remove('wave');
     clearTimeout(waving);
-    if (move) waving = setTimeout(() => svg.classList.remove('wave'), last + 900);
+    seen?.disconnect();
+    const wave = () => {
+      svg.classList.add('wave');
+      waving = setTimeout(() => svg.classList.remove('wave'), last + 900);
+    };
+    if (move && near) wave();
+    else if (move) whenSeen(wave);
     name();
+  }
+
+  function inSight() {
+    const b = svg.getBoundingClientRect();
+    return Math.min(b.bottom, window.innerHeight) - Math.max(b.top, 0) >= b.height * 0.25;
+  }
+
+  // Runs `fn` when the graph is first scrolled to: on a small window it is below the fold.
+  function whenSeen(fn) {
+    if (typeof IntersectionObserver !== 'function') return;
+    seen = new IntersectionObserver((list) => {
+      if (!list.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      fn();
+    }, { threshold: 0.25 });
+    seen.observe(svg);
   }
 
   // The state a move leads to, shown while its button is pointed at.
@@ -257,6 +298,7 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
   }
 
   function key(ev, id) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey) return; // a shortcut of the browser
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
       if (!ev.repeat) onPick?.(id);

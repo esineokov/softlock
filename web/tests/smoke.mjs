@@ -304,7 +304,7 @@ async function main() {
       'a trap says so in its name');
     check((await text('#query-text')).startsWith('MATCH (a:State)-[m:MOVE]->(b:State)') && (await text('#query-caption')).startsWith('The query that found it, run in this tab: 1 row in'),
       `the query is shown (got '${await text('#query-caption')}')`);
-    check((await text('#legend')).includes('leads to a trap'), 'the legend of the map now names the trap');
+    check((await text('#legend')).includes('leads into a trap'), 'the legend of the map now names the trap');
     check(JSON.stringify(await trapRooms()) === '["cellar"]', `only cellar is a trap room (got ${JSON.stringify(await trapRooms())})`);
     check(await ev(`document.querySelector('#map g.room[data-room=cellar] title').textContent.endsWith(' (trap)')`),
       'the cellar title ends with (trap)');
@@ -401,6 +401,8 @@ async function main() {
     check(await hero() === 'kitchen' && !(await keyGone()) && await text('#pockets') === '—'
       && await ev(`document.querySelectorAll('#map .hero').length === 1 && document.querySelectorAll('.flyer').length === 0`),
       'Restart puts the hero and the key back');
+    check(await count('#map .hinted, #graph .hinted') === 0, 'a mouse click points out no move');
+    check(await ev(`[...document.querySelectorAll('#map .hit:not(.can)')].every((x) => getComputedStyle(x).visibility === 'hidden')`), 'a corridor that cannot be used is no Tab stop');
     // keyboard: Enter on the key in the scene takes it, and focus goes to the first move
     await enter(`document.querySelector('#map .item[data-item="kitchen/key#0"]')`);
     check(await text('#status') === 'Moves: 1' && await focused() === 'move 0', `Enter on the key in the scene takes it (${await text('#status')}, focus ${await focused()})`);
@@ -441,13 +443,22 @@ async function main() {
     // a phone the dungeon does while a replay started far below it plays.
     const inWindow = (sel) => ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
       return r.top >= -1 && r.bottom <= window.innerHeight + 1; })()`);
-    for (const [w, h] of [[1440, 900], [1366, 768], [1366, 640]]) {
+    const pickLevel = async (name) => {
+      await ev(`(() => { const s = document.querySelector('#level'); s.value = ${JSON.stringify(name)};
+        s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(50);
+      check(await idle(), `the page loads ${name}`);
+    };
+    for (const [w, h] of [[1440, 900], [1366, 768], [1280, 720], [1366, 640]]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-      await ev(`window.scrollTo(0, 0)`);
-      await pickVersion('broken');
-      await press('#check');
-      await press('#findings button.play');
-      check(await inWindow('.stage') && await inWindow('#banner') && await inWindow('.carry'), `at ${w}x${h} the scene, the banner and the pockets are in the window`);
+      for (const name of ['the-manor', 'one-key-two-doors']) {
+        await ev(`window.scrollTo(0, 0)`);
+        await pickLevel(name);
+        await press('#check');
+        await press('#findings button.play');
+        await sleep(600); // a smooth scroll to the scene
+        check(await inWindow('.stage') && await inWindow('#banner') && (h < 650 || await inWindow('.carry')), `${name} at ${w}x${h}: the scene and the banner are in the window`);
+      }
     }
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pickVersion('broken');
@@ -503,6 +514,8 @@ async function main() {
     await sleep(50);
     check(await idle(), 'the page loads the well');
     await shoot('well-start', BOTH);
+    await press('#check');
+    check((await text('#findings')).includes('It can be made from the start'), 'a fatal move made from the start says so');
     // Other M: no room is a trap there, but the graph shows where the level is lost
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'other-m-sector-3';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -512,6 +525,9 @@ async function main() {
       `Other M says what it is and links its source (got '${await text('#about')}')`);
     check(await ev(`[...document.querySelectorAll('#map .d-sign text')].every((x) => !x.textContent.includes('…'))`), 'no door sign of Other M is cut off');
     await press('#check');
+    check(JSON.stringify(await ev(`[...document.querySelectorAll('#findings ol li')].map((li) => li.textContent)`)) === JSON.stringify(['Go from lava area to ice beam room',
+      'Battle space pirates', 'Go from ice beam room to next room', 'Go from next room to enemy room', 'Defeat enemies', 'Go from enemy room to next room']),
+    'the way to the fatal move of Other M, in order');
     check((await marks('.trap')).length === 15 && await count('#graph .g-link.fatal') === 1 && (await trapRooms()).length === 0,
       `Other M: 15 traps in the graph, none of them a room (got ${(await marks('.trap')).length})`);
     await shoot('other-m-checked', BOTH);

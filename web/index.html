@@ -22,7 +22,7 @@
 <body>
 <header class="top">
   <h1>SoftLock</h1>
-  <p class="tagline">Can the player get stuck for good? Play the level, then let the graph answer.</p>
+  <p class="tagline">Get to the star. Can you get stuck for good? Play, then let the graph answer.</p>
   <nav class="links" aria-label="Project">
     <a href="https://github.com/esineokov/softlock">Source and docs</a>
     <a href="https://github.com/relatedb/relate">What is Relate?</a>
@@ -66,6 +66,7 @@
 
   <section class="side" aria-label="Play">
     <p id="status" data-kind="loading" aria-live="polite" tabindex="-1">Loading Relate…</p>
+    <p id="where" class="sr-only" aria-live="polite"></p>
     <section class="choices" aria-labelledby="choices-title">
       <h2 id="choices-title">What can you do?</h2>
       <div id="moves"></div>

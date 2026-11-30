@@ -213,7 +213,7 @@ test('buildScene other-m-sector-3: the signs say the whole condition, name by na
   const scene = buildScene(inputOf(read('levels-broken/other-m-sector-3')));
   const signs = Object.fromEntries(scene.passages.flatMap((p) => p.doors).filter((d) => d.lines).map((d) => [d.id, d.lines]));
   assert.deepEqual(signs, {
-    'next_room->ice_beam_room': ['not', 'end door unlocked', 'or end door passed'],
+    'next_room->ice_beam_room': ['not end door', 'unlocked', 'or end door passed'],
     'next_room->ice_beam_room#2': ['end door unlocked', 'and not', 'end door passed'],
     'refinery_basement->past_red_door': ['not basement', 'door stuck'],
   });
@@ -309,8 +309,8 @@ test('legendItems: only what the scene has, in order; a trap only when one is ma
   const manor = buildScene(inputOf(read('levels-broken/the-manor')));
   assert.deepEqual(legendItems(manor), [
     { icon: 'goal', text: 'the way out' }, { icon: 'walk', text: 'lit passage: click to walk' }, { icon: 'item', text: 'item: click to take' },
-    { icon: 'lever', text: 'lever: click to use' }, { icon: 'door', text: 'sign by a door: what it needs' }, { icon: 'drop', text: 'drop: no way back' }]);
-  assert.deepEqual(legendItems(manor, { checked: true, marked: true }).at(-1), { icon: 'trap', text: 'leads to a trap' });
+    { icon: 'lever', text: 'lever: click to use' }, { icon: 'door', text: 'sign by a door: what it needs' }, { icon: 'drop', text: 'drop: one way' }]);
+  assert.deepEqual(legendItems(manor, { checked: true, marked: true }).at(-1), { icon: 'trap', text: 'leads into a trap' });
   assert.equal(icons(manor, { checked: true, marked: false }).includes('trap'), false);
   assert.equal(icons(manor, { checked: false, marked: true }).includes('trap'), false);
   assert.deepEqual(icons(buildScene(inputOf(read('levels/other-m-sector-3')))), ['goal', 'walk', 'lever', 'door', 'drop']);

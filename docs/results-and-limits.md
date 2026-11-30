@@ -38,7 +38,7 @@ Read this with its limits:
   make the tab unresponsive during `Check level`; the shipped demo levels have at most 6 fatal
   moves.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
-  30 November 2026): Chrome and Edge only. The other browsers were not tested here.
+  1 December 2026): Chrome and Edge only. The other browsers were not tested here.
 
   | Browser | Version | Result |
   |---|---|---|

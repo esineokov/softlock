@@ -127,10 +127,13 @@ export function stateText(state, checked) {
   return `${parts.join(', ')}${kind ? ` (${kind})` : ''}`;
 }
 
-// The short name written under a state when there is room: `kitchen, key`.
-export function stateLabel(state) {
-  const inv = inventoryText(state.inv);
-  return inv ? `${pretty(state.room)}, ${inv}` : pretty(state.room);
+// The short name written under a state when there is room: `kitchen, key`, and what tells it from
+// the other states of that name: `kitchen, cellar open`.
+export function stateLabel(state, states = []) {
+  const name = (s) => [pretty(s.room), inventoryText(s.inv)].filter(Boolean).join(', ');
+  const same = states.filter((s) => s.id !== state.id && name(s) === name(state));
+  const own = (state.flags ?? []).filter((f) => same.some((s) => !(s.flags ?? []).includes(f)));
+  return [name(state), ...own.map((f) => flagText(f).replace(/^door to /, ''))].join(', ');
 }
 
 // The moves of a game as pairs of states, for drawing the trail of the player.

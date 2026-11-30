@@ -17,14 +17,17 @@ if (!browser) {
 }
 const exe = join(ROOT, '.venv', 'Scripts', 'softlock.exe');
 const server = spawn(existsSync(exe) ? exe : 'softlock', ['serve', '--port', String(PORT)], {
-  cwd: ROOT, env: { ...process.env, DO_NOT_TRACK: '1', RELATE_TELEMETRY: '0' }, stdio: 'ignore',
+  cwd: ROOT, env: { ...process.env, DO_NOT_TRACK: '1', RELATE_TELEMETRY: '0' }, stdio: ['ignore', 'pipe', 'ignore'],
 });
+let out = '';
+server.stdout.on('data', (d) => { out += d; });
 let page = null;
 try {
-  for (let i = 0; i < 100; i++) {
-    if (await fetch(`http://127.0.0.1:${PORT}/`).then((r) => r.ok, () => false)) break;
+  for (let i = 0; i < 100 && !out.includes('serving '); i++) {
+    if (server.exitCode !== null) throw new Error(`softlock serve did not start on port ${PORT}`);
     await sleep(100);
   }
+  if (!out.includes('serving ')) throw new Error('softlock serve did not start within 10 s');
   page = await launch(browser.exe, { tmpRoot: join(ROOT, '.tmp') });
   await page.send('Page.enable');
   const ev = page.evaluate;

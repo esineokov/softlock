@@ -130,6 +130,7 @@ export function signLines(text, chars = SIGN_CHARS[0]) {
   const split = (i) => { // what a break before word i costs
     if (/^(and|or)$/.test(words[i])) return 0;
     if (words[i] === '>=' || words[i - 1] === '>=') return 30;
+    if (words[i - 1] === 'not' && words.includes('or')) return 30; // a `not` alone on its line reads as `not (a or b)`
     return inside[i] ? 15 : /^(and|or)$/.test(words[i - 1]) ? 20 : 8;
   };
   // the cheapest way to break the words into lines, each line costing `line`
@@ -816,8 +817,8 @@ export function legendItems(scene, { checked = false, marked = false } = {}) {
     ['lever', 'lever: click to use', has('lever')],
     ['pedestal', 'pedestal: click to use', has('pedestal')],
     ['door', 'sign by a door: what it needs', scene.passages.some((p) => p.doors.length > 0)],
-    ['drop', 'drop: no way back', scene.passages.some((p) => p.oneWay)],
-    ['trap', 'leads to a trap', checked && marked],
+    ['drop', 'drop: one way', scene.passages.some((p) => p.oneWay)],
+    ['trap', 'leads into a trap', checked && marked],
   ].filter(([, , shown]) => shown).map(([icon, text]) => ({ icon, text }));
 }
 

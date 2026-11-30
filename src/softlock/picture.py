@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import math
+import re
 import textwrap
 from bisect import bisect_right, insort
 from collections import defaultdict, deque
@@ -44,7 +45,9 @@ Q_PIC_INVENTORY = "MATCH (l:Level) RETURN l.inventory AS inventory"
 
 Q_PIC_EXITS = """\
 MATCH (a:Room)-[:HAS_EXIT]->(x:Exit)-[:LEADS_TO]->(b:Room)
-RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.door AS door
+OPTIONAL MATCH (x)-[:CONSUMES]->(k:ItemKind)
+RETURN x.id AS id, a.name AS src, b.name AS dst, x.requires AS requires, x.door AS door,
+       collect(k.name) AS consumes
 ORDER BY id"""
 
 PIC_WIDTH = 1240  # natural width of a full picture: fits the window of a small laptop
@@ -80,7 +83,7 @@ code{font:600 1em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .fatal-move .what{margin:0 0 6px;color:var(--doom-text);font-size:17px}
 .fatal-move .times{color:var(--muted);font-size:14px}
 .step{display:inline-block;overflow-wrap:anywhere}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0}dt{color:var(--muted)}dd{margin:0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:0}dt{color:var(--muted)}dd{margin:0}.fatal-list>li{min-width:0}dd,p{overflow-wrap:anywhere}
 @media (max-width:600px){dl{display:block}dd{margin:0 0 6px}}
 .pics{display:flex;flex-wrap:wrap;gap:0 24px}.pics section{flex:1 1 calc(var(--w) + 2px);min-width:0;max-width:100%}
 .scroll{overflow:auto;border:1px solid var(--line);background:var(--panel);max-width:100%}
@@ -225,7 +228,7 @@ def _free_bend(p: Point, q: Point, bends: Iterable[float], obstacles: list[Box])
 # where a label may go, nearest first; up before down, left before right
 _OFFSETS = sorted(((dx, dy) for dx in range(-160, 161, 8) for dy in range(-160, 161, 6)),
                   key=lambda o: (o[0] ** 2 + o[1] ** 2, o[1], o[0]))
-_NEAR = 80
+_NEAR, _FAR = 80, 160
 
 
 def _label(cls: str, text: str, line: _Line, wrap: int, char: float, taken: list[Box], points: list[Point],
@@ -243,12 +246,14 @@ def _label(cls: str, text: str, line: _Line, wrap: int, char: float, taken: list
     off = abs(side[0]) * w / 2 + abs(side[1]) * h / 2 + 2  # beside the line, on the side it bows to
     ax, ay = anchor[0] + side[0] * off, anchor[1] + side[1] * off
     lines_near = [(x, y) for x, y in points if abs(x - ax) < _NEAR + w / 2 and abs(y - ay) < _NEAR + h / 2]
+    reach = _around(ax, ay, 2 * _FAR + w + 1, 2 * _FAR + h + 1)
+    in_reach = [t for t in taken if _overlap(reach, t)]
     best: tuple[int, Box, Point] | None = None
     for dx, dy in _OFFSETS:
         box = _around(round(ax + dx, 1), round(ay + dy, 1), w, h)
         if best is not None and math.hypot(dx, dy) > _NEAR:
             break
-        if box[0] < left or box[2] > right or any(_overlap(box, t) for t in taken):
+        if box[0] < left or box[2] > right or any(_overlap(box, t) for t in in_reach):
             continue
         near = min(max(anchor[0], box[0]), box[2]), min(max(anchor[1], box[1]), box[3])
         far = math.dist(near, anchor)
@@ -422,6 +427,13 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _needs(requires: str, consumes: list[str]) -> str:
+    """What gates an exit: its requirement, and the items it spends that the requirement does not name."""
+    spends = sorted(k for k in consumes if k not in re.findall(r"\w+", requires))
+    gates = [] if requires in ("", "true") else [requires]
+    return ", ".join(gates + (["spends " + ", ".join(spends)] if spends else []))
+
+
 def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> tuple[str, int]:
     rooms = [(r["name"], sorted(r["items"])) for r in db.execute(Q_PIC_ROOMS).fetchall()]
     exits = db.execute(Q_PIC_EXITS).fetchall()
@@ -461,10 +473,15 @@ def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> t
             wider = [s * (first + d) for d in (36, 72, 120, 180, 260) for s in (1, -1)]
             bend = _free_bend(pos[a], pos[b], [first, *wider], others)
             line = _arrow(pos[a], pos[b], bend, rect(a, 1), rect(b, 3))
-        drawn.append((e["id"], "" if e["requires"] in ("", "true") else e["requires"], line))
+        drawn.append((e["id"], _needs(e["requires"], e["consumes"]), line))
 
-    parts = [f'<path class="exit" d="{line.d}"><title>{_esc(i)}</title></path>'
-             f'<polygon class="head" points="{line.head}"/>' for i, _, line in drawn]
+    # what gates an exit goes beside its line, off the rooms and the other labels; where no place is
+    # free, only its tooltip says it
+    points = [pt for _, _, line in drawn for pt in line.points]
+    labels = [_label("lbl", text, line, 26, 6.0, taken, points, width) if text else ("", "") for _, text, line in drawn]
+    tips = [i if label or not text else f"{i}: needs {text}" for (i, text, _), (_, label) in zip(drawn, labels)]
+    parts = [f'<path class="exit" d="{line.d}"><title>{_esc(tip)}</title></path>'
+             f'<polygon class="head" points="{line.head}"/>' for tip, (_, _, line) in zip(tips, drawn)]
     for n, items in rooms:
         x, y = pos[n]
         x0, y0, _, _ = boxes[n]
@@ -482,9 +499,6 @@ def _room_map(db: relate.Connection, start_room: str, goal_rooms: set[str]) -> t
             + f'<text class="name" x="{_num(x)}" y="{_num(y + (-4 if items else 4))}">{_esc(name)}</text>'
             f'<text class="items" x="{_num(x)}" y="{_num(y + 13)}">{_esc(lying)}</text></g>'
         )
-    # what gates an exit goes beside its line, off the rooms and the other labels
-    points = [pt for _, _, line in drawn for pt in line.points]
-    labels = [_label("lbl", text, line, 26, 6.0, taken, points, width) for _, text, line in drawn if text]
     parts += [leader for leader, _ in labels] + [label for _, label in labels]
     around = [(x0 - pad, y0 - pad, x1 + pad, y1 + pad) for x0, y0, x1, y1 in boxes.values()]
     around += [_around(x, y, 12, 12) for x, y in points]

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { WASM_BYTES } from '../engine.js';
 import { previewRows } from '../preview.js';
-import { layoutStates, neighbour, placeStates, stateKind, stateText, trail } from '../states.js';
+import { layoutStates, neighbour, placeStates, stateKind, stateLabel, stateText, trail } from '../states.js';
 import { nodeEngine } from './node-engine.mjs';
 
 const DATA = new URL('../data/', import.meta.url);
@@ -68,6 +68,13 @@ test('stateKind and stateText say nothing about traps before the check', () => {
   assert.equal(stateText(st, true), 'In ice beam room, carrying key ×2, door to b open, gate unlocked (trap: the goal can no longer be reached)');
   assert.equal(stateText(s(1, { room: 'hall', winnable: true }), true), 'In hall (the goal can still be reached)');
   assert.equal(stateText(s(1, { room: 'hall', goal: true }), false), 'In hall (the goal)');
+});
+
+test('stateLabel: room and pockets, and what tells states of one name apart', () => {
+  const a = s(0, { room: 'kitchen' }), b = s(1, { room: 'kitchen', inv: ['key'] });
+  const c = s(2, { room: 'kitchen', flags: ['open:kitchen->cellar'] }), d = s(3, { room: 'cellar', flags: ['open:kitchen->cellar'] });
+  const all = [a, b, c, d];
+  assert.deepEqual(all.map((x) => stateLabel(x, all)), ['kitchen', 'kitchen, key', 'kitchen, cellar open', 'cellar']);
 });
 
 test('trail and neighbour', () => {

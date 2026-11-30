@@ -62,6 +62,7 @@ const ui = {
   pockets: $('pockets'),
   flags: $('flags'),
   status: $('status'),
+  where: $('where'),
   moves: $('moves'),
   undo: $('undo'),
   restart: $('restart'),
@@ -129,7 +130,7 @@ function renderLegend() {
   const marked = app.checked && (app.report.trapRooms.length > 0 || app.moves.some((m) => m.fatal === true));
   ui.legend.replaceChildren(...legendItems(app.scene, { checked: app.checked, marked }).map(({ icon, text }) => {
     const li = el('li');
-    li.append(legendIcon(icon), el('span', text));
+    li.append(legendIcon(icon, app.scene), el('span', text));
     return li;
   }));
 }
@@ -161,10 +162,10 @@ function renderGraphInfo() {
   const kinds = states.map((s) => stateKind(s, app.checked));
   const traps = kinds.filter((k) => k === 'trap').length;
   ui.graphCount.textContent = `${plural(states.length, 'situation')}, ${plural(moves.length, 'move')}${app.checked ? `, ${plural(traps, 'trap')}` : ''}`;
-  const items = [
-    [markIcon(['circle', { r: 6, fill: app.checked ? '#3fae9a' : '#8890a6' }]), app.checked ? 'the goal can still be reached' : 'a situation'],
-    [markIcon(['circle', { r: 9, fill: 'none', stroke: '#f1ead8', 'stroke-width': 1.6, 'stroke-dasharray': '3.4 2.2' }]), 'the start'],
-  ];
+  const items = [];
+  if (kinds.includes('open')) items.push([markIcon(['circle', { r: 6, fill: '#8890a6' }]), 'a situation']);
+  if (kinds.includes('safe')) items.push([markIcon(['circle', { r: 6, fill: '#3fae9a' }]), 'the goal can still be reached']);
+  items.push([markIcon(['circle', { r: 9, fill: 'none', stroke: '#f1ead8', 'stroke-width': 1.6, 'stroke-dasharray': '3.4 2.2' }]), 'the start']);
   if (kinds.includes('goal')) items.push([markIcon(['path', { d: STAR, fill: '#ffd86b' }]), 'the goal']);
   if (traps) items.push([markIcon(['rect', { x: -5.5, y: -5.5, width: 11, height: 11, transform: 'rotate(45)', fill: '#ff5f52' }]), 'trap: the goal is out of reach']);
   if (app.checked && moves.some((m) => m.fatal === true)) {
@@ -205,9 +206,15 @@ function renderAbout() {
 
 function renderMoves(container, moves, checked, onPick) {
   const view = ++app.view;
+  let kept = null; // the move whose button has the visible keyboard focus
+  // where a move would lead, on the map and in the graph
+  const hint = (move) => {
+    app.dungeon.hint(move);
+    app.graph.hint(move ? move.dst : null);
+  };
   container.replaceChildren();
   if (moves.length === 0) {
-    container.append(el('p', 'Nothing: no move is possible here.', 'empty'));
+    container.append(el('p', app.state.goal ? 'Nothing more: you are out.' : 'Nothing: no move is possible here.', 'empty'));
     return;
   }
   for (const move of moves) {
@@ -223,12 +230,10 @@ function renderMoves(container, moves, checked, onPick) {
       if (view !== app.view || ev.detail > 1) return;
       onPick(move);
     });
-    // where it would lead, on the map and in the graph
-    const hint = (on) => () => {
-      app.dungeon.hint(on ? move : null);
-      app.graph.hint(on ? move.dst : null);
-    };
-    for (const [type, on] of [['pointerenter', true], ['focus', true], ['pointerleave', false], ['blur', false]]) b.addEventListener(type, hint(on));
+    b.addEventListener('pointerenter', () => hint(move));
+    b.addEventListener('pointerleave', () => hint(kept));
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) hint(kept = move); });
+    b.addEventListener('blur', () => hint(kept = null));
     container.append(b);
   }
 }
@@ -308,7 +313,10 @@ function renderReport() {
     const play = el('button', 'Play it', 'play');
     play.type = 'button';
     play.setAttribute('aria-label', `Play it: replay the way into the trap, ${name}`);
-    play.addEventListener('click', () => act(() => replay(move), { toMoves: true }));
+    play.addEventListener('click', async () => {
+      await act(() => replay(move), { toMoves: true });
+      showStage(); // the focus may have scrolled the scene away
+    });
     box.append(play);
     ui.findings.append(box);
   }
@@ -386,7 +394,7 @@ function syncControls() {
   if (app.entry) ui.level.value = app.entry.generated ? randomValue(app.entry) : app.entry.name;
   for (const r of ui.radios) {
     r.disabled = !canPick || !app.entry?.[r.value];
-    r.checked = r.value === app.version;
+    if (app.entry) r.checked = r.value === app.version;
   }
   const moved = ready && app.game.history.length > 0;
   ui.undo.disabled = !moved;
@@ -469,6 +477,7 @@ async function show(game, { move = null } = {}) {
   });
   app.graph.update(game);
   renderGraphNote();
+  ui.where.textContent = ui.graphNote.textContent; // for a screen reader: the status only counts moves
   await app.dungeon.update(view, { animate: true, move, status: status.text });
 }
 
@@ -485,7 +494,8 @@ function runCheck() {
 // Brings the dungeon back into sight before something plays on it.
 function showStage() {
   const box = ui.mapBox.getBoundingClientRect();
-  if (box.top >= 0 && box.top < window.innerHeight * 0.4) return;
+  const ends = box.bottom + 46; // with the words of a lost game, which are not there yet
+  if (box.top >= 0 && box.top < window.innerHeight * 0.4 && ends <= window.innerHeight) return;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   ui.mapBox.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 }
@@ -648,6 +658,10 @@ async function preview(entry, version) {
   const graph = await fetchJson(`./${entry[version]}`);
   const rows = previewRows(graph);
   const scene = buildScene({ ...rows, layout: graph.layout, startRoom: rows.start.room });
+  // what stands around the map is there too, so nothing moves when Relate is ready
+  Object.assign(app, { entry, version, scene });
+  renderAbout();
+  renderLegend();
   app.dungeon.load(scene);
   await app.dungeon.update(sceneState(scene, { state: rows.start, moves: [], itemsLeft: rows.items, checked: false, trapRooms: [] }));
 }
@@ -683,7 +697,11 @@ async function start() {
     ui.loading.hidden = true;
     await loadLevel(first, defaultVersion(first));
   } catch (e) {
-    if (app.state === null) clearPlay('Not loaded.');
+    if (app.state === null) {
+      app.entry = null;
+      clearPlay('Not loaded.');
+      renderAbout();
+    }
     showError(`Error: ${e.message}`);
     throw e;
   } finally {
@@ -715,6 +733,10 @@ ui.walkthrough.addEventListener('click', () => act(async () => {
   renderReport();
   if (fresh) await show(app.game);
 }));
+
+// On a phone the map sticks to the top and covers what is scrolled under it: the stylesheet has to
+// know how tall it is now, so that nothing focused ends up behind it.
+new ResizeObserver(() => document.documentElement.style.setProperty('--map-box-h', `${ui.mapBox.offsetHeight}px`)).observe(ui.mapBox);
 
 if (location.protocol !== 'file:') {
   window.softlockReady = start();

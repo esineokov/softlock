@@ -9,6 +9,8 @@ const GO = new RegExp(`^go ${EXIT}$`);
 const OPEN = new RegExp(`^open ${EXIT}$`);
 const TAKE = new RegExp(`^take (${NAME}) in (${NAME})$`);
 const DO = new RegExp(`^do (${NAME})$`);
+const BOTH = new RegExp(`^(${NAME})<->(${NAME})$`);
+const ANY_BOTH = new RegExp(`(?<![A-Za-z0-9_])(${NAME})<->(${NAME})`, 'g');
 const ANY_EXIT = new RegExp(`(?<![A-Za-z0-9_])${EXIT}`, 'g');
 
 export const pretty = (name) => String(name).replaceAll('_', ' ');
@@ -45,6 +47,8 @@ export const exitText = (id) => {
 export function flagText(flag) {
   const text = String(flag);
   if (!text.startsWith('open:')) return pretty(text);
+  const both = BOTH.exec(text.slice(5)); // a door used from both sides
+  if (both) return `door between ${pretty(both[1])} and ${pretty(both[2])} open`;
   const m = new RegExp(`^${EXIT}$`).exec(text.slice(5));
   return m ? `door to ${pretty(m[2])}${which(m[3])} open` : `door ${pretty(text.slice(5))} open`;
 }
@@ -52,6 +56,7 @@ export function flagText(flag) {
 // Why a move is fatal, as Cypher's rows and the engine word it, with ids turned into words.
 export function reasonText(reason) {
   return String(reason)
+    .replace(ANY_BOTH, (_, a, b) => `the way between ${pretty(a)} and ${pretty(b)}`)
     .replace(ANY_EXIT, (id) => exitText(id))
     .replace(/'([A-Za-z_][A-Za-z0-9_]*)'/g, (_, name) => `“${pretty(name)}”`)
     .replace(/\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b/g, pretty);

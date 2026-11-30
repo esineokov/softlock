@@ -94,6 +94,8 @@ test('fatalText and warningLines', () => {
     why: 'key is spent, but the way from kitchen to garden still needs it',
   });
   assert.deepEqual(fatalText({ ...f, path: [] }).steps, []);
+  assert.deepEqual(fatalText({ ...f, path: ['take key in kitchen', 'open kitchen->cellar'] }).steps,
+    ['Take the key in kitchen', 'Open the door from kitchen to cellar']);
   assert.deepEqual(fatalText({ label: 'x y', path: null, reason: null }), { move: 'x y', steps: null, why: null });
   assert.deepEqual(warningLines(rep({ deadRooms: ['wine_cellar', 'r2'], deadItems: ['r3/key#0', 'odd'] })), [
     'Warning: wine cellar is never reachable',

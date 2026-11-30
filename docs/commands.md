@@ -103,7 +103,7 @@ Open the printed address. Nothing is installed in the browser and no server logi
 serve` only hands out the files of `web/`, and Relate itself runs inside the page as WebAssembly.
 The level is shown as a small dungeon seen from above: stone rooms joined by corridors, doors
 with a sign for what they need, a portcullis for a flag, items on the floor, a lever, a drop
-marked with chevrons where there is no way back, and a hooded traveller with a lantern who walks
+(chevrons) where a passage goes one way only, and a hooded traveller with a lantern who walks
 where you send him. All of it is original inline SVG drawn for this project (no images, sprites
 or fonts are loaded). Under the dungeon stands the graph of every situation the player can reach,
 one mark per state, a column per number of moves from the start; it follows the game, and a click on
@@ -114,7 +114,7 @@ about the level. You play with the mouse or the keyboard (click a lit passage, a
 lever on the map, or a move in the list; `Undo`, `Restart`; pick a level and its version "with
 the trap" or "fixed"). Nothing is shown about traps until you press `Check level`: then the verdict
 appears with the query that found it, and the graph lights up from the goal backwards: circles for
-states that can still win, red squares for traps, a thick red line for a fatal move. On the map, rooms
+states that can still win, red diamonds for traps, a thick red line for a fatal move. On the map, rooms
 that are always a trap fill with red mist, a warning sign marks a fatal move, and walking into a trap
 turns the room red, with the words "You are stuck" under the scene (`Play it` replays the way into
 the trap). `Show walkthrough` gives a way to win.

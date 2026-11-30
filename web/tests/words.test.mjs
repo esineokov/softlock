@@ -32,6 +32,7 @@ test('exitText and flagText', () => {
   assert.equal(flagText('gate_unlocked'), 'gate unlocked');
   assert.equal(flagText('open:kitchen->cellar'), 'door to cellar open');
   assert.equal(flagText('open:vault'), 'door vault open');
+  assert.equal(flagText('open:gate_house<->armory'), 'door between gate house and armory open');
 });
 
 test('reasonText: the sentences of the engine, with ids turned into words', () => {
@@ -39,6 +40,8 @@ test('reasonText: the sentences of the engine, with ids turned into words', () =
     'key is spent, but the way from kitchen to garden still needs it');
   assert.equal(reasonText("flag 'basement_door_stuck' is now set, but refinery_basement->past_red_door needs it unset"),
     'flag “basement door stuck” is now set, but the way from refinery basement to past red door needs it unset');
+  assert.equal(reasonText("flag 'alarm' is now set, but gate_house<->armory needs it unset"),
+    'flag “alarm” is now set, but the way between gate house and armory needs it unset');
   assert.equal(reasonText('no way back from well_bottom'), 'no way back from well bottom');
   assert.equal(reasonText('after this move the goal can no longer be reached'), 'after this move the goal can no longer be reached');
 });

@@ -594,3 +594,12 @@ def test_level_data_is_escaped(tmp_path):
                                "exits:\n  - {from: a, to: b}\n  - {from: a, to: pit}\n"))
     safe = "&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;"
     assert "<script" not in t and f"<h1>{safe}</h1>" in t and f"<title>SoftLock: {safe}</title>" in t
+
+
+def test_an_exit_that_only_spends_an_item_does_not_look_free(tmp_path):
+    t = _page(_write(tmp_path, "name: toll\nstart: a\ngoal: {room: c}\n"
+                               "rooms: {a: {items: [key, key]}, b: {}, c: {}}\n"
+                               "exits:\n  - {from: a, to: b, consumes: key}\n"
+                               "  - {from: b, to: c, requires: key, consumes: key}\n"))
+    labels = re.findall(r'<text class="lbl"[^>]*>(.*?)</text>', t)
+    assert sorted(re.sub(r"<[^>]*>", "", x) for x in labels) == ["key", "spends key"]

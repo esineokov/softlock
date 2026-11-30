@@ -118,21 +118,26 @@ const LEGEND = {
   walk: () => [
     box(-12, -9, 8, 18, '#5f6579', { rx: 1 }), box(-6, -8.5, 18, 17, '#2b2e3a'), box(-5, -6, 17, 12, '#7f7968'),
     line('M1.5,-6 V6 M7,-6 V6', '#47443b', 1.2), box(-11, -6, 8, 12, '#ffd98a'), box(-11.5, -8.5, 8.5, 2.5, '#24262f'), box(-11.5, 6, 8.5, 2.5, '#24262f')],
-  item: () => [tinted('#f2c14e', null, ...SYMBOLS.key())],
+  item: (scene) => [tinted(scene?.items[0]?.tint ?? '#f2c14e', null, ...SYMBOLS[scene?.items[0]?.icon ?? 'key']())],
   lever: () => [
     s('g', { transform: 'translate(0 6)' }, box(-11, -1, 22, 8, '#4c5163', { rx: 2.5, ...EDGE }), box(-6.5, 0.8, 13, 2.6, '#121319', { rx: 1.3 }),
       s('g', { transform: 'rotate(-32 0 2)' }, line('M0,2 L0,-12', '#cfd4de', 2.8), s('circle', { cx: 0, cy: -13, r: 3.6, fill: '#e2574c', ...EDGE })))],
   pedestal: () => [
     s('g', { transform: 'translate(0 1.5)' }, s('polygon', { points: '-10,6 -12,0 -8,-7 8,-7 12,0 10,6', fill: '#4c5163', ...EDGE }),
       s('polygon', { points: '-8,-3 -6,-9 6,-9 8,-3 5,1 -5,1', fill: '#727990', ...EDGE }), s('circle', { cx: 0, cy: -4.5, r: 2.4, fill: '#7fd1e8' }))],
-  door: () => [s('circle', { r: 10.5, fill: '#191c25', stroke: '#f2c14e', 'stroke-width': 1.6 }), tinted('#f2c14e', 'scale(0.68)', ...SYMBOLS.key())],
+  door: (scene) => {
+    const doors = scene?.passages.flatMap((p) => p.doors) ?? [];
+    const { icon: name, tint } = doors.find((d) => d.icon) ?? (doors.length ? { icon: 'rune', tint: '#c9d2e6' } : { icon: 'key', tint: '#f2c14e' });
+    return [s('circle', { r: 10.5, fill: '#191c25', stroke: tint, 'stroke-width': 1.6 }), tinted(tint, 'scale(0.68)', ...SYMBOLS[name]())];
+  },
   drop: () => [
     box(-12, -9, 24, 18, '#5d594e'), box(6, -9, 6, 18, '#0b0c10', { opacity: 0.55 }), box(4, -9, 2.6, 18, '#c3bca4'),
     line('M-10,-5 L-5,0 L-10,5 M-3.5,-5 L1.5,0 L-3.5,5', '#ffd98a', 2.3)],
   trap: () => SYMBOLS.warn(),
 };
-export const legendIcon = (kind) => s('svg', { class: 'ic', viewBox: '-12 -12 24 24', 'aria-hidden': 'true', focusable: 'false' },
-  ...(Object.hasOwn(LEGEND, kind) ? LEGEND[kind]() : []));
+// With the scene, an item and a door sign look like the first of theirs.
+export const legendIcon = (kind, scene = null) => s('svg', { class: 'ic', viewBox: '-12 -12 24 24', 'aria-hidden': 'true', focusable: 'false' },
+  ...(Object.hasOwn(LEGEND, kind) ? LEGEND[kind](scene) : []));
 
 // ---- pieces of the scene ----
 

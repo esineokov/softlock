@@ -53,7 +53,7 @@ a:hover { text-decoration-color: var(--torch); }
 
 /* which level */
 .level-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 10px 0 12px; }
-.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; max-width: 100%; }
 .level-pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 #version { display: inline-flex; gap: 16px; margin: 0; padding: 0; border: 0; }
 #version label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
@@ -153,8 +153,8 @@ main {
 #map .o-post { fill: #24262f; }
 #map .o-glow { fill: #ffd98a; opacity: 0; }
 #map .opening.lit .o-glow { animation: dg-beckon 1.6s ease-in-out infinite; }
-#map .hit { fill: none; stroke: transparent; stroke-width: 30; pointer-events: none; outline: none; }
-#map .hit.can { pointer-events: stroke; cursor: pointer; }
+#map .hit { visibility: hidden; fill: none; stroke: transparent; stroke-width: 30; pointer-events: none; outline: none; }
+#map .hit.can { visibility: visible; pointer-events: stroke; cursor: pointer; } /* a hidden one is no Tab stop */
 #map .hit.can:focus-visible { stroke: rgba(255, 255, 255, 0.4); }
 #map .room-hit { fill: transparent; stroke: transparent; stroke-width: 2; pointer-events: none; }
 #map .room-hit.can { pointer-events: all; cursor: pointer; }
@@ -386,11 +386,12 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 #graph-note.looking { color: var(--text); }
 .graph-wrap { margin: 4px 0; }
 #graph { display: block; width: 100%; min-height: 64px; user-select: none; -webkit-user-select: none; }
-#graph .g-line { fill: none; stroke: #5a6277; stroke-width: 1.2; transition: stroke 0.25s var(--after, 0s), opacity 0.25s var(--after, 0s); }
-#graph .g-head { display: none; fill: #5a6277; }
+#graph .g-line { fill: none; stroke: #6a738a; stroke-width: 1.2; transition: stroke 0.25s, opacity 0.25s; }
+#graph.wave .g-line { transition-delay: var(--after, 0s); }
+#graph .g-head { display: none; fill: #6a738a; }
 #graph .arrow .g-head, #graph .fatal .g-head { display: block; }
-#graph.checked .g-link.doomed .g-line { stroke: #8d4340; }
-#graph.checked .g-link.doomed .g-head { fill: #8d4340; }
+#graph.checked .g-link.doomed .g-line { stroke: #b3554f; }
+#graph.checked .g-link.doomed .g-head { fill: #b3554f; }
 #graph .g-link.walked .g-line { stroke: var(--sky); stroke-width: 2.2; }
 #graph .g-link.walked .g-head { fill: var(--sky); }
 #graph .g-link.looked .g-line { stroke: var(--text); opacity: 1; }
@@ -411,12 +412,12 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 #graph .g-state.trap .g-dot { display: none; }
 #graph .g-state.trap .g-square { display: inline; }
 #graph .g-state:hover .g-reach, #graph .g-state.hinted .g-reach { fill: rgba(241, 234, 216, 0.22); }
-#graph .g-state:focus-visible .g-reach { fill: rgba(143, 176, 255, 0.35); stroke: var(--sky); stroke-width: 2; }
+#graph .g-state:focus-visible .g-reach { fill: transparent; stroke: var(--torch); stroke-width: 2.5; r: var(--focus-r); }
 #graph .g-state.hinted .g-dot, #graph .g-state.hinted .g-square { stroke: var(--text); stroke-width: 1.6; }
 #graph .g-label, #graph .g-name {
   font: 12px var(--ui); text-anchor: middle; paint-order: stroke; stroke: var(--cave); stroke-width: 4px; stroke-linejoin: round;
 }
-#graph .g-label { display: none; fill: var(--muted); pointer-events: none; }
+#graph .g-label { display: none; fill: var(--muted); font-size: 11px; pointer-events: none; }
 #graph.words .g-label { display: inline; }
 #graph .g-name { fill: var(--doom-ink); font-weight: 600; }
 #graph.wave .g-name { animation: g-show 0.3s ease-in calc(var(--after, 0s) + 0.4s) backwards; }
@@ -464,6 +465,11 @@ footer { margin-top: 14px; color: var(--muted); font-size: 13px; }
   #version label { min-height: 42px; }
 }
 @media (max-width: 900px) and (min-height: 560px) {
-  html { scroll-padding-top: calc(var(--stage-h) + 66px); }
+  html { scroll-padding-top: calc(var(--map-box-h, calc(var(--stage-h) + 66px)) + 8px); } /* app.js measures the box */
   .map-box { position: sticky; top: 0; z-index: 3; background: var(--rock); box-shadow: 0 8px 12px -6px var(--rock); }
+}
+
+/* A forced light theme would put dark words on the dark graph: its marks keep their own colours. */
+@media (forced-colors: active) {
+  .graph-wrap, .legend { forced-color-adjust: none; background: var(--cave); color: var(--text); }
 }
