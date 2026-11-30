@@ -2,12 +2,13 @@
 // hero walks the corridors, doors swing, items hop into the pockets. Everything shown comes
 // from the scene and the view sceneState() made of the query rows; this file decides nothing.
 // All shapes are drawn here from scratch; level data reaches the DOM as text and attributes.
-import { CORRIDOR, TOP_WALL, WALL, pointAt } from './scene.js';
+import { CORRIDOR, MARK, SIGN_FONT, SIGN_LINE, TAG_FONT, TOP_WALL, WALL, pointAt } from './scene.js';
+import { exitText, flagText, moveText, pretty } from './words.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const NONE = '—';
 // Name plates are 12 px on the canvas: at MIN_SCALE they are still 10 px on screen.
-const MIN_SCALE = 0.84, MAX_HEIGHT = 664, SPILL = 4000;
+const MIN_SCALE = 0.84, SPILL = 4000;
 const FLOOR = ['#807a6b', '#777163', '#6f6a5d', '#86806f'];
 const OUTLINE = '#15110a';
 
@@ -26,7 +27,6 @@ const h = (tag, className, text) => {
 const n1 = (x) => Math.round(x * 10) / 10;
 const pathOf = (points) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${n1(x)},${n1(y)}`).join(' ');
 const at = (x, y, angle = 0) => `translate(${n1(x)} ${n1(y)})${angle ? ` rotate(${angle})` : ''}`;
-const flagText = (f) => (f.startsWith('open:') ? `door ${f.slice(5)} open` : f);
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,6 +101,39 @@ function icon(name, tint) {
   return svg;
 }
 
+// The icons of the legend (scene.js, legendItems), drawn like the things on the map. They carry
+// their own shapes and colours: the legend stands outside #map.
+const line = (d, stroke, width, more = {}) => s('path', { d, fill: 'none', stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...more });
+const box = (x, y, width, height, fill, more = {}) => s('rect', { x, y, width, height, fill, ...more });
+const tinted = (color, transform, ...kids) => {
+  const g = s('g', { transform }, ...kids);
+  g.style.color = color;
+  return g;
+};
+const EDGE = { stroke: OUTLINE, 'stroke-width': 1, 'stroke-linejoin': 'round' };
+const LEGEND = {
+  goal: () => [
+    ...[[11, '#b9b3a0'], [8, '#cfc9b4'], [5, '#e4dec6']].map(([w, fill], i) => box(-w, 7 - i * 4, w * 2, 4, fill, { rx: 1, stroke: '#5c5748', 'stroke-width': 0.8 })),
+    s('path', { d: starPath(0, -5.2, 6.4), fill: '#ffd86b', stroke: OUTLINE, 'stroke-width': 1 })],
+  walk: () => [
+    box(-12, -9, 8, 18, '#5f6579', { rx: 1 }), box(-6, -8.5, 18, 17, '#2b2e3a'), box(-5, -6, 17, 12, '#7f7968'),
+    line('M1.5,-6 V6 M7,-6 V6', '#47443b', 1.2), box(-11, -6, 8, 12, '#ffd98a'), box(-11.5, -8.5, 8.5, 2.5, '#24262f'), box(-11.5, 6, 8.5, 2.5, '#24262f')],
+  item: () => [tinted('#f2c14e', null, ...SYMBOLS.key())],
+  lever: () => [
+    s('g', { transform: 'translate(0 6)' }, box(-11, -1, 22, 8, '#4c5163', { rx: 2.5, ...EDGE }), box(-6.5, 0.8, 13, 2.6, '#121319', { rx: 1.3 }),
+      s('g', { transform: 'rotate(-32 0 2)' }, line('M0,2 L0,-12', '#cfd4de', 2.8), s('circle', { cx: 0, cy: -13, r: 3.6, fill: '#e2574c', ...EDGE })))],
+  pedestal: () => [
+    s('g', { transform: 'translate(0 1.5)' }, s('polygon', { points: '-10,6 -12,0 -8,-7 8,-7 12,0 10,6', fill: '#4c5163', ...EDGE }),
+      s('polygon', { points: '-8,-3 -6,-9 6,-9 8,-3 5,1 -5,1', fill: '#727990', ...EDGE }), s('circle', { cx: 0, cy: -4.5, r: 2.4, fill: '#7fd1e8' }))],
+  door: () => [s('circle', { r: 10.5, fill: '#191c25', stroke: '#f2c14e', 'stroke-width': 1.6 }), tinted('#f2c14e', 'scale(0.68)', ...SYMBOLS.key())],
+  drop: () => [
+    box(-12, -9, 24, 18, '#5d594e'), box(6, -9, 6, 18, '#0b0c10', { opacity: 0.55 }), box(4, -9, 2.6, 18, '#c3bca4'),
+    line('M-10,-5 L-5,0 L-10,5 M-3.5,-5 L1.5,0 L-3.5,5', '#ffd98a', 2.3)],
+  trap: () => SYMBOLS.warn(),
+};
+export const legendIcon = (kind) => s('svg', { class: 'ic', viewBox: '-12 -12 24 24', 'aria-hidden': 'true', focusable: 'false' },
+  ...(Object.hasOwn(LEGEND, kind) ? LEGEND[kind]() : []));
+
 // ---- pieces of the scene ----
 
 function drawRoom(r) {
@@ -162,14 +195,33 @@ function starPath(cx, cy, r) {
   return `${d}Z`;
 }
 
-function drawPlate(r) {
-  const label = r.goal ? `${r.name} ★` : r.name;
-  const wide = label.length * 7 + 14;
-  const w = Math.min(r.inner.w - 8, wide);
-  return s('g', { class: `plate${r.goal ? ' goal' : ''}`, transform: at(r.plate.x, r.plate.y) },
-    s('rect', { width: n1(w), height: 17, rx: 3.5 }),
-    s('text', { x: 7, y: 12.6, textLength: wide > w ? n1(w - 14) : null, lengthAdjust: 'spacingAndGlyphs' }, label));
+// Squeezes a text into `width`; without `known`, only once it is on the page and measures wider.
+const squeeze = (text, width) => {
+  text.setAttribute('textLength', n1(width));
+  text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+};
+function words(attrs, text, width, { known = false, size = null } = {}) {
+  const node = s('text', attrs, text);
+  if (size) node.style.fontSize = `${size}px`;
+  if (known) squeeze(node, width);
+  else node.dataset.fit = n1(width);
+  return node;
 }
+function fitTexts(root) {
+  for (const node of root.querySelectorAll('[data-fit]')) {
+    if ((node.getComputedTextLength?.() ?? 0) > Number(node.dataset.fit)) squeeze(node, Number(node.dataset.fit));
+    delete node.dataset.fit;
+  }
+}
+
+function drawPlate(r) {
+  const { x, y, w, h: height, text, squeeze: known } = r.plate;
+  return s('g', { class: `plate${r.goal ? ' goal' : ''}`, transform: at(x, y) },
+    s('rect', { width: w, height, rx: 3.5 }), words({ x: 7, y: 12.6 }, text, w - 14, { known }));
+}
+
+// The name of a thing that has no drawing of its own.
+const drawTag = (tag, y) => words({ class: 'tag', x: n1(tag.dx), y }, tag.text, tag.w - 2, { known: tag.squeeze, size: TAG_FONT });
 
 // The stones in a doorway: the corridor floor carried through the wall. `inward` is the
 // direction into the room, in degrees.
@@ -208,18 +260,26 @@ function drawDoor(d) {
     body.append(leaf);
   }
   // What it needs, on a small sign beside the doorway (the scene chose a free spot for it):
-  // an icon for one plain thing, otherwise the requirement as the level file writes it.
-  const sign = s('g', { class: `d-sign${d.label ? ' words' : ''}`, transform: at(d.sign.x, d.sign.y) });
-  if (d.label) {
-    const shown = d.label.length > 16 ? `${d.label.slice(0, 15)}…` : d.label;
-    sign.append(s('rect', { x: n1(-d.sign.w / 2), y: -7, width: n1(d.sign.w), height: 14, rx: 4 }), s('text', { x: 0, y: 2.9 }, shown));
+  // an icon for one plain thing, otherwise the requirement in words, in the lines the scene made.
+  const sign = s('g', { class: `d-sign${d.lines ? ' words' : ''}`, transform: at(d.sign.x, d.sign.y) });
+  if (d.lines) {
+    const { w, h: height } = d.sign;
+    sign.append(s('rect', { x: n1(-w / 2), y: n1(-height / 2), width: n1(w), height: n1(height), rx: 4 }));
+    d.lines.forEach((text, i) => {
+      sign.append(words({ x: 0, y: n1((i - (d.lines.length - 1) / 2) * SIGN_LINE + SIGN_FONT * 0.36) }, text, w - 8, { size: SIGN_FONT }));
+    });
+    sign.style.pointerEvents = 'all'; // the pointer over it shows the door's title: the whole requirement
   } else {
     sign.append(s('circle', { r: 9.5 }),
       s('use', { href: `#dg-${d.icon ?? (d.kind === 'gate' ? 'rune' : 'question')}`, x: -7.5, y: -7.5, width: 15, height: 15 }));
-    if (d.count > 1) sign.append(s('text', { class: 'd-count', x: 6, y: 9 }, `×${d.count}`));
+    if (d.count > 1) {
+      const count = s('text', { class: 'd-count', x: 5, y: 10 }, `×${d.count}`);
+      count.style.fontSize = `${SIGN_FONT}px`;
+      sign.append(count);
+    }
   }
   if (d.tint) sign.style.color = d.tint;
-  const title = s('title', {}, `${d.kind === 'gate' ? 'gate' : 'door'} ${d.exits.join(' / ')}${d.needs ? `: needs ${d.needs}` : ''}`);
+  const title = s('title', {}, `${d.kind} on ${d.exits.map(exitText).join(' and ')}${d.needs ? `: needs ${pretty(d.needs)}` : ''}`);
   g.append(title, body, sign);
   return g;
 }
@@ -233,20 +293,19 @@ function drawLedge(l) {
 }
 
 function drawItem(it) {
-  const pouch = it.icon === 'pouch';
-  const g = s('g', { class: 'item', 'data-item': it.id, 'data-room': it.room, transform: at(it.x, it.y - (pouch ? 5 : 0)) });
+  const g = s('g', { class: 'item', 'data-item': it.id, 'data-room': it.room, transform: at(it.x, it.y - (it.tag ? 5 : 0)) });
   g.style.color = it.tint;
-  g.append(s('title', {}, `${it.name} in ${it.room}`),
+  g.append(s('title', {}, `${pretty(it.name)} in ${pretty(it.room)}`),
     s('circle', { class: 'halo', r: 15 }),
     s('ellipse', { class: 'shadow', cx: 0, cy: 9, rx: 8, ry: 2.6 }),
     s('g', { class: 'bob' }, s('use', { href: `#dg-${it.icon}`, x: -11, y: -11, width: 22, height: 22 })));
-  if (pouch) g.append(s('text', { class: 'tag', x: 0, y: 19 }, it.name));
+  if (it.tag) g.append(drawTag(it.tag, 19));
   return g;
 }
 
 function drawAction(a) {
   const g = s('g', { class: `action ${a.kind}`, 'data-action': a.id, 'data-room': a.room, transform: at(a.x, a.y) });
-  g.append(s('title', {}, `${a.id} in ${a.room}`), s('circle', { class: 'halo', r: 17, cy: -4 }), s('ellipse', { class: 'shadow', cx: 0, cy: 6, rx: 12, ry: 3.4 }));
+  g.append(s('title', {}, `${pretty(a.id)} in ${pretty(a.room)}`), s('circle', { class: 'halo', r: 17, cy: -4 }), s('ellipse', { class: 'shadow', cx: 0, cy: 6, rx: 12, ry: 3.4 }));
   if (a.kind === 'lever') {
     g.append(s('rect', { class: 'lv-base', x: -11, y: -1, width: 22, height: 8, rx: 2.5 }),
       s('rect', { class: 'lv-slot', x: -6.5, y: 0.8, width: 13, height: 2.6, rx: 1.3 }),
@@ -255,7 +314,7 @@ function drawAction(a) {
     g.append(s('polygon', { class: 'pd-base', points: '-10,6 -12,0 -8,-7 8,-7 12,0 10,6' }),
       s('polygon', { class: 'pd-top', points: '-8,-3 -6,-9 6,-9 8,-3 5,1 -5,1' }),
       s('circle', { class: 'pd-rune', cx: 0, cy: -4.5, r: 2.4 }),
-      s('text', { class: 'tag', x: 0, y: 16 }, a.id));
+      drawTag(a.tag, 16));
   }
   return g;
 }
@@ -293,6 +352,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
   let refs = null; // the drawn elements, by what they show
   let targets = new Map(); // target -> move, for what can be clicked now
   let heroAt = null; // {x, y}
+  let hinted = null; // the drawn element hint() points out
   let run = 0; // bumped by load/destroy: a running animation of an older scene stops quietly
   let finishNow = null; // ends the running tween at once
   const flyers = new Set();
@@ -322,18 +382,20 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     view = null;
     targets = new Map();
     heroAt = null;
+    hinted = null;
     svg.replaceChildren();
     hideBanner();
     if (!scene) {
       refs = null;
       return;
     }
-    // As wide as its box and up to MAX_HEIGHT tall, the scene centred in it (the rock spills
-    // over the sides); it shrinks down to MIN_SCALE, and below that the box scrolls.
+    // As wide as its box and as tall as the stylesheet allows, the scene centred in it (the rock
+    // spills over the sides); it shrinks down to MIN_SCALE, and below that the box scrolls.
     svg.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
     svg.style.aspectRatio = `${scene.width} / ${scene.height}`;
-    svg.style.maxHeight = `${MAX_HEIGHT}px`;
     svg.style.minWidth = `${Math.round(scene.width * MIN_SCALE)}px`;
+    svg.style.setProperty('--scene-min-h', `${Math.round(scene.height * MIN_SCALE)}px`);
+    svg.style.setProperty('--scene-h', `${Math.round(scene.height)}px`);
 
     refs = { rooms: new Map(), passages: [], doors: new Map(), items: new Map(), actions: new Map(), mists: new Map(), shades: new Map(), roomHits: new Map(), marks: new Map() };
     const layer = (name) => s('g', { class: name });
@@ -382,7 +444,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
       wire(hit, `room:${r.name}`, { keys: false });
       L.hits.prepend(hit);
       refs.roomHits.set(r.name, hit);
-      const mark = s('use', { class: 'trap-mark', href: '#dg-warn', x: r.x + r.w - WALL - 21, y: r.inner.y + 3, width: 17, height: 17 });
+      const mark = s('use', { class: 'trap-mark', href: '#dg-warn', x: r.mark.x, y: r.mark.y, width: MARK, height: MARK });
       L.plates.append(drawPlate(r), mark);
       refs.marks.set(r.name, mark);
     }
@@ -409,6 +471,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     svg.append(defs(),
       s('rect', { class: 'rock', x: -SPILL, y: -SPILL, width: scene.width + 2 * SPILL, height: scene.height + 2 * SPILL, fill: 'url(#dg-rock)' }),
       L.passages, L.rooms, L.openings, L.mists, L.details, L.shades, L.hits, L.things, L.plates, L.heroes, L.signs, L.fx);
+    fitTexts(svg);
   }
 
   // ---- the hero ----
@@ -514,11 +577,13 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     const r = refs?.room.get(roomName);
     if (!scroll || !r) return;
     if (scroll.scrollWidth <= scroll.clientWidth + 1 && scroll.scrollHeight <= scroll.clientHeight + 1) return;
-    // the scene is drawn centred in the svg box, at the scale that fits both ways
-    const box = svg.getBoundingClientRect();
+    // the scene is drawn centred in the svg box, at the scale that fits both ways; the svg may
+    // itself stand anywhere in what the box scrolls over
+    const box = svg.getBoundingClientRect(), frame = scroll.getBoundingClientRect();
     const k = Math.min(box.width / scene.width, box.height / scene.height);
-    const left = Math.max(0, (box.width - scene.width * k) / 2 + (r.x + r.w / 2) * k - scroll.clientWidth / 2);
-    const top = Math.max(0, (box.height - scene.height * k) / 2 + (r.y + r.h / 2) * k - scroll.clientHeight / 2);
+    const x = box.left - frame.left - scroll.clientLeft + scroll.scrollLeft + (box.width - scene.width * k) / 2 + (r.x + r.w / 2) * k;
+    const y = box.top - frame.top - scroll.clientTop + scroll.scrollTop + (box.height - scene.height * k) / 2 + (r.y + r.h / 2) * k;
+    const left = Math.max(0, x - scroll.clientWidth / 2), top = Math.max(0, y - scroll.clientHeight / 2);
     scroll.scrollTo({ left, top, behavior: reduced() ? 'auto' : 'smooth' });
   }
 
@@ -575,7 +640,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
       const slot = h('span', 'slot');
       slot.dataset.item = p.name;
       const known = scene.items.find((i) => i.name === p.name) ?? scene.inventory.find((i) => i.name === p.name);
-      slot.append(icon(known?.icon ?? 'pouch', known?.tint ?? scene.tints[p.name]), h('span', 'slot-name', p.name));
+      slot.append(icon(known?.icon ?? 'pouch', known?.tint ?? scene.tints[p.name]), h('span', 'slot-name', pretty(p.name)));
       if (p.count > 1) slot.append(h('span', 'slot-count', ` ×${p.count}`));
       return slot;
     }));
@@ -606,6 +671,17 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     banner.classList.toggle('slide', animate && fresh);
     void banner.offsetWidth; // restart the slide when it is shown again
     banner.classList.add('show');
+  }
+
+  // Points out the passage, item or action that `move` would use; null points out nothing.
+  function hint(move) {
+    hinted?.classList.remove('hinted');
+    hinted = null;
+    if (!scene || !move) return;
+    if (move.kind === 'go' && Object.hasOwn(scene.exits, move.ref)) hinted = refs.passages[scene.exits[move.ref].passage].g;
+    else if (move.kind === 'take') hinted = refs.items.get(move.ref)?.node ?? null;
+    else if (move.kind === 'do') hinted = refs.actions.get(move.ref)?.node ?? null;
+    hinted?.classList.add('hinted');
   }
 
   // ---- putting a view on the scene ----
@@ -660,7 +736,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
       g.classList.toggle('can', Boolean(move));
       if (!move) g.classList.remove('hot');
       hit.classList.toggle('can', Boolean(move));
-      setButton(hit, move?.label);
+      setButton(hit, move && moveText(move.label));
       const forward = move ? scene.exits[move.ref].forward : null;
       ends[0].classList.toggle('lit', forward === true);
       ends[1].classList.toggle('lit', forward === false);
@@ -673,13 +749,13 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     for (const [id, { node, it }] of refs.items) {
       const move = targets.get(`item:${id}`);
       node.classList.toggle('can', Boolean(move));
-      setButton(node, move?.label);
+      setButton(node, move && moveText(move.label));
       if (move && fatal.has(`item:${id}`)) signs.push([it.x + 9, it.y - 18]);
     }
     for (const [id, { node, a }] of refs.actions) {
       const move = targets.get(`action:${id}`);
       node.classList.toggle('can', Boolean(move));
-      setButton(node, move?.label);
+      setButton(node, move && moveText(move.label));
       if (move && fatal.has(`action:${id}`)) signs.push([a.x + 10, a.y - 26]);
     }
     refs.signs.replaceChildren(...signs.map(([x, y]) => s('g', { class: 'fatal-sign', transform: at(x, y) },
@@ -690,7 +766,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     for (const i of v.items) {
       if (!i.visible) continue;
       const { it } = refs.items.get(i.id);
-      lying.set(it.room, [...(lying.get(it.room) ?? []), it.name]);
+      lying.set(it.room, [...(lying.get(it.room) ?? []), pretty(it.name)]);
     }
     for (const [name, { g, title, r }] of refs.rooms) {
       const here = name === v.hero.room, trap = traps.has(name);
@@ -702,7 +778,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
       refs.shades.get(name).classList.toggle('lit', here);
       refs.roomHits.get(name).classList.toggle('can', targets.has(`room:${name}`));
       const list = lying.get(name) ?? [];
-      title.textContent = `room ${name}${r.goal ? ' (goal)' : ''}: ${list.length ? `items here: ${list.join(', ')}` : 'no items here'}${trap ? ' (trap)' : ''}`;
+      title.textContent = `room ${pretty(name)}${r.goal ? ' (goal)' : ''}: ${list.length ? `items here: ${list.join(', ')}` : 'no items here'}${trap ? ' (trap)' : ''}`;
     }
     svg.classList.toggle('stuck', v.hero.stuck);
     svg.classList.toggle('won', v.hero.won);
@@ -722,6 +798,7 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     const before = view;
     const moving = animate && move && before && !reduced();
     view = next;
+    hint(null); // the moves change: what was pointed out is of the state before
     if (moving) {
       targets = new Map(); // nothing can be clicked while the move plays
       hideBanner();
@@ -778,5 +855,5 @@ export function createDungeon(svg, { onMove, pockets = null, flags = null, banne
     load(null);
   }
 
-  return { load, update, destroy };
+  return { load, update, destroy, hint };
 }

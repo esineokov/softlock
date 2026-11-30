@@ -146,8 +146,14 @@ as JSON (`web/data/`) and the page re-creates the graph in an in-memory Relate d
 `UNWIND ... CREATE`. That loader Cypher (index creation, `UNWIND ... CREATE`, `REMOVE n._i`)
 lives in `web/engine.js`; it only loads data and draws no conclusion. `winnable` is not shipped:
 the exported data has no marks, and the browser computes them by running `MARK_WINNABLE_SEED` and
-`MARK_WINNABLE_STEP` in Relate. JavaScript keeps the current state and formats text; it does not
-search the graph. A test (`tests/test_web_parity.py`, eleven levels) runs the page's engine under
+`MARK_WINNABLE_STEP` in Relate. JavaScript keeps the current state, formats text and draws. For the
+state graph under the dungeon (`Q_WEB_GRAPH_STATES`, `Q_WEB_GRAPH_MOVES`) it also works out where
+each state stands (its distance from the start) and in which order the checked states light up
+(their distance to the goal); that is geometry only: what is a trap and which move is fatal are the
+`winnable` and `fatal` columns of those rows, and a test on every shipped level requires the order
+to cover exactly the states Cypher marked. While the WASM file loads, the first map is drawn from
+the exported JSON; a test requires it to equal the rows of the page's queries. A test
+(`tests/test_web_parity.py`, eleven levels) runs the page's engine under
 Node and requires the same verdict, trap states and fatal moves as the Python build; it is
 skipped when Node is not installed, unless `SOFTLOCK_REQUIRE_NODE=1` (CI sets it).
 

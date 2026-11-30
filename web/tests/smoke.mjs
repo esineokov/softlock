@@ -99,7 +99,8 @@ async function main() {
       ]);
     })()`);
     const text = (sel) => ev(`document.querySelector(${JSON.stringify(sel)}).textContent.trim()`);
-    const buttons = () => ev(`[...document.querySelectorAll('#moves button .label')].map((b) => b.textContent.trim())`);
+    const buttons = () => ev(`[...document.querySelectorAll('#moves button')].map((b) => b.dataset.label)`);
+    const shown = () => ev(`[...document.querySelectorAll('#moves button .label')].map((b) => b.textContent.trim())`);
     const idle = () => ev(`(async () => {
       for (let i = 0; i < 200 && document.querySelector('main').getAttribute('aria-busy') === 'true'; i++)
         await new Promise((r) => setTimeout(r, 25));
@@ -107,7 +108,7 @@ async function main() {
     })()`);
     const click = async (label) => {
       const found = await ev(`(() => {
-        const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent.trim() === ${JSON.stringify(label)});
+        const b = [...document.querySelectorAll('#moves button')].find((x) => x.dataset.label === ${JSON.stringify(label)});
         if (!b) return false;
         b.click();
         return true;
@@ -177,18 +178,15 @@ async function main() {
       if (!shots) return;
       await ev(`document.activeElement?.blur()`); // no focus ring in the pictures
       await sleep(900); // let a slide-in or a burst of light end
-      for (const scheme of ['light', 'dark']) {
-        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-        for (const [w, h] of sizes) {
-          const size = await page.screenshot(join(shots, `${name}-${w}-${scheme}.png`), w, h);
-          check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
-          console.log(`shot ${name} ${w}x${h} ${scheme}: page ${size.scrollWidth}x${size.scrollHeight}`);
-        }
+      for (const [w, h] of sizes) {
+        const size = await page.screenshot(join(shots, `${name}-${w}.png`), w, h);
+        check(size.scrollWidth <= w, `no horizontal page scroll at ${w} px (page is ${size.scrollWidth} px wide)`);
+        console.log(`shot ${name} ${w}x${h}: page ${size.scrollWidth}x${size.scrollHeight}`);
       }
-      await page.send('Emulation.setEmulatedMedia', { features: [] });
       await page.send('Emulation.clearDeviceMetricsOverride');
+      await sleep(300); // the page is laid out for the window again
     };
-    const BOTH = [[1280, 720], [390, 844]];
+    const BOTH = [[1440, 900], [390, 844]];
     const pickVersion = async (v) => {
       await ev(`(() => { const r = document.querySelector('#version input[value=${v}]'); r.checked = true;
         r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -203,10 +201,14 @@ async function main() {
     };
     const trapRooms = () => ev(`[...document.querySelectorAll('#map g.room.trap')].map((g) => g.dataset.room)`);
     const badgeOf = (label) => ev(`(() => {
-      const b = [...document.querySelectorAll('#moves button')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)});
+      const b = [...document.querySelectorAll('#moves button')].find((x) => x.dataset.label === ${JSON.stringify(label)});
       return b ? (b.querySelector('.badge')?.textContent ?? '') : null;
     })()`);
     const STUCK = 'You are stuck: the goal cannot be reached from here.';
+    const verdict = async () => [await text('#verdict .headline'), await text('#verdict .detail')];
+    const marks = (cls) => ev(`[...document.querySelectorAll('#graph .g-state${cls}')].map((g) => Number(g.dataset.state)).sort((a, b) => a - b)`);
+    const you = () => ev(`Number(document.querySelector('#graph .g-state[aria-current]')?.dataset.state ?? -1)`);
+    const count = (sel) => ev(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
     let b;
     let startLog;
 
@@ -218,6 +220,13 @@ async function main() {
     check(await ev(`document.querySelector('#version input[value=broken]').checked`), 'the broken version is selected');
     b = await buttons();
     check(b.length === 1 && b[0] === 'take key in kitchen', `one move 'take key in kitchen' (got ${JSON.stringify(b)})`);
+    check(JSON.stringify(await shown()) === '["Take the key"]', `the button reads 'Take the key' (got ${JSON.stringify(await shown())})`);
+    check((await marks('')).length === 5 && await you() === 0, `the graph shows 5 states, the player at the start (got ${await marks('')}, ${await you()})`);
+    check(await count('#graph .safe, #graph .trap, #graph .g-link.fatal') === 0 && !(await text('#graph-legend')).includes('trap')
+      && !(await text('#legend')).includes('trap'), 'nothing about traps is in the graph or the legends before the check');
+    check(await text('#graph-count') === '5 situations, 5 moves', `graph count (got '${await text('#graph-count')}')`);
+    check(await text('#about') === 'Two locked doors and a single key.', `what the level is about (got '${await text('#about')}')`);
+    check(await ev(`document.querySelector('#loading').hidden && document.querySelector('#query').hidden`), 'nothing is loading and no query is shown yet');
     check(await text('#pockets') === '—', `#pockets is '—' (got '${await text('#pockets')}')`);
     startLog = await logCount();
     check(startLog > 0, 'the query log lists the queries of the first load');
@@ -230,6 +239,8 @@ async function main() {
     await click('take key in kitchen');
     check((await text('#pockets')).includes('key'), `#pockets contains key (got '${await text('#pockets')}')`);
     check(await text('#status') === 'Moves: 1', `status 'Moves: 1' (got '${await text('#status')}')`);
+    check(await you() === 1 && await count('#graph .g-link.walked') === 1, `the graph follows: state 1, one walked line (got ${await you()})`);
+    check(await text('#graph-note') === 'You are in kitchen, carrying key.', `the line under the graph (got '${await text('#graph-note')}')`);
     b = await buttons();
     check(b.length === 2, `two move buttons after taking the key (got ${JSON.stringify(b)})`);
     check(await keyGone(), 'the key has left the kitchen floor');
@@ -281,10 +292,19 @@ async function main() {
     // focus moves on to the next control, Show walkthrough)
     await enter(`document.querySelector('#check')`);
     check(await focused() === '#walkthrough', `after Check level, focus is on Show walkthrough (got ${await focused()})`);
-    check(await text('#verdict') === 'SOFTLOCK — 2 trap states, 1 fatal move', `verdict (got '${await text('#verdict')}')`);
+    check(JSON.stringify(await verdict()) === '["1 move makes this level unwinnable","SOFTLOCK (5 states, 2 trap states, 1 fatal move)"]',
+      `verdict (got ${JSON.stringify(await verdict())})`);
     const findings = await text('#findings');
-    check(findings.includes('Fatal move: open kitchen->cellar'), `findings name the fatal move (got '${findings}')`);
-    check(findings.includes('why: key is spent, but kitchen->garden still needs it'), `findings say why (got '${findings}')`);
+    check(findings.includes('Open the door from kitchen to cellar'), `findings name the fatal move (got '${findings}')`);
+    check(findings.includes('key is spent, but the way from kitchen to garden still needs it'), `findings say why (got '${findings}')`);
+    const traps = await marks('.trap');
+    check(traps.length === 2 && (await marks('.safe')).length === 2 && (await marks('.goal')).length === 1, `the graph shows 2 traps, 2 safe states and the goal (got ${traps})`);
+    check(await count('#graph .g-link.fatal') === 1 && await text('#graph-count') === '5 situations, 5 moves, 2 traps', 'one fatal line in the graph');
+    check(await ev(`document.querySelector('#graph .g-state.trap').getAttribute('aria-label')`).then((l) => l.endsWith('(trap: the goal can no longer be reached)')),
+      'a trap says so in its name');
+    check((await text('#query-text')).startsWith('MATCH (a:State)-[m:MOVE]->(b:State)') && (await text('#query-caption')).startsWith('The query that found it, run in this tab: 1 row in'),
+      `the query is shown (got '${await text('#query-caption')}')`);
+    check((await text('#legend')).includes('leads to a trap'), 'the legend of the map now names the trap');
     check(JSON.stringify(await trapRooms()) === '["cellar"]', `only cellar is a trap room (got ${JSON.stringify(await trapRooms())})`);
     check(await ev(`document.querySelector('#map g.room[data-room=cellar] title').textContent.endsWith(' (trap)')`),
       'the cellar title ends with (trap)');
@@ -315,6 +335,7 @@ async function main() {
     // check 4: Play it
     await press('#findings button.play');
     check(await text('#status') === STUCK, `Play it ends stuck (got '${await text('#status')}')`);
+    check((await marks('.trap')).includes(await you()) && await count('#graph .g-link.walked') === 2, `the graph shows the player in a trap (got ${await you()})`);
     check(await ev(`document.querySelector('#status').dataset.kind`) === 'stuck', 'status kind is stuck');
     check(await ev(`document.querySelector('#undo').disabled === false`), 'undo is enabled after Play it');
     await press('#undo');
@@ -323,7 +344,7 @@ async function main() {
     // check 5: walkthrough
     await press('#walkthrough');
     const steps = await ev(`[...document.querySelectorAll('#walk li')].map((li) => li.textContent)`);
-    check(JSON.stringify(steps) === JSON.stringify(['take key in kitchen', 'open kitchen->garden']), `walkthrough steps (got ${JSON.stringify(steps)})`);
+    check(JSON.stringify(steps) === JSON.stringify(['Take the key in kitchen', 'Open the door from kitchen to garden']), `walkthrough steps (got ${JSON.stringify(steps)})`);
     check(await text('#walk h3') === 'One way to win (2 moves)', `walkthrough heading (got '${await text('#walk h3')}')`);
     check(await hero() === 'cellar' && (await here()).endsWith('You are in cellar.'), `Play it leaves the hero in the cellar (got ${await hero()})`);
     await snap('okd-stuck', BOTH);
@@ -332,13 +353,16 @@ async function main() {
     check(await text('#verdict') === '' && await text('#findings') === '' && await text('#walk') === '',
       'verdict, findings and walkthrough are empty after switching');
     check((await trapRooms()).length === 0, 'no trap room after switching');
+    check((await marks('')).length === 10 && await count('#graph .safe, #graph .trap, #graph .g-link.fatal') === 0 && await ev(`document.querySelector('#query').hidden`),
+      'the graph of the fixed version is there, unchecked');
     check(await ev(`document.querySelectorAll('#map .hero').length`) === 1 && await hero() === 'kitchen'
       && await ev(`document.querySelector('#banner').hidden && document.querySelectorAll('#map .stuck, #map .doom, #map .dead, #map .fatal-sign, .flyer').length === 0`),
       'a level switch leaves one hero at the start and no effect behind');
     check(await ev(`!document.querySelector('#check').disabled && document.querySelector('#check').textContent === 'Check level'`),
       '#check is enabled again');
     await press('#check');
-    check(await text('#verdict') === 'OK — no reachable state is a dead end', `fixed verdict (got '${await text('#verdict')}')`);
+    check(JSON.stringify(await verdict()) === '["No trap in this level","OK (10 states, no softlocks)"]', `fixed verdict (got ${JSON.stringify(await verdict())})`);
+    check((await marks('.trap')).length === 0 && (await text('#query-caption')).startsWith('The query that looked for one, run in this tab: 0 rows in'), 'no trap in the graph, 0 rows');
     };
 
     await scenario(false);
@@ -346,13 +370,13 @@ async function main() {
     // The scene itself, played with the mouse (the broken version again).
     await pickVersion('broken');
     // the key on the floor is a button: a click takes it
-    check(await ev(`document.querySelector('#map .item[data-item="kitchen/key#0"]').getAttribute('aria-label')`) === 'take key in kitchen',
+    check(await ev(`document.querySelector('#map .item[data-item="kitchen/key#0"]').getAttribute('aria-label')`) === 'Take the key',
       'the key on the map is named after its move');
     check(await ev(`document.querySelector(${JSON.stringify(CELLAR)}).getAttribute('tabindex')`) === null, 'a locked door is not a button');
     await mapClick('#map .item[data-item="kitchen/key#0"]');
     check((await text('#pockets')).includes('key') && await text('#status') === 'Moves: 1', `a click on the key takes it (pockets '${await text('#pockets')}', ${await text('#status')})`);
     check(await ev(`document.querySelector('#pockets .slot svg use').getAttribute('href')`) === '#dg-key', 'the pocket shows the key icon');
-    check(await ev(`document.querySelector(${JSON.stringify(CELLAR)}).getAttribute('aria-label')`) === 'open kitchen->cellar', 'the cellar door is named after its move');
+    check(await ev(`document.querySelector(${JSON.stringify(CELLAR)}).getAttribute('aria-label')`) === 'Open the door to cellar', 'the cellar door is named after its move');
     // a click on the cellar door walks the hero there; a second click during the walk is not a move
     await mapPress('#map .door[data-door="kitchen->cellar"]');
     await sleep(120);
@@ -382,9 +406,80 @@ async function main() {
     check(await text('#status') === 'Moves: 1' && await focused() === 'move 0', `Enter on the key in the scene takes it (${await text('#status')}, focus ${await focused()})`);
     await enter(`document.querySelector(${JSON.stringify(passage('kitchen->garden'))})`);
     check(await text('#status') === 'You reached the goal in 2 moves.' && await hero() === 'garden', `Enter on the garden door wins (got '${await text('#status')}')`);
+    check((await marks('.goal')).includes(await you()), 'the graph shows the player at the goal');
     check(await ev(`!document.querySelector('#banner').hidden && document.querySelector('#banner').dataset.kind`) === 'won', 'the banner says the goal is reached');
-    await shoot('okd-won', [[1280, 720]]);
+    await shoot('okd-won', [[1440, 900]]);
     check(problems.length === 0, `no console errors or failed requests so far:\n  ${problems.join('\n  ')}`);
+
+    // The state graph as a control: a click goes to a state along a shortest path, the arrow
+    // keys look around, Enter goes there; the moves made that way can be undone.
+    await ev(`document.querySelector('#graph').scrollIntoView({ block: 'center' })`);
+    const cellarState = await ev(`Number([...document.querySelectorAll('#graph .g-state')].find((g) => g.getAttribute('aria-label').startsWith('In cellar')).dataset.state)`);
+    await mapClick(`#graph .g-state[data-state="${cellarState}"]`);
+    check(await you() === cellarState && await hero() === 'cellar' && await text('#status') === 'Moves: 2',
+      `a click on a state goes there (state ${await you()}, hero ${await hero()}, ${await text('#status')})`);
+    await press('#undo');
+    check(await you() === 1 && await text('#status') === 'Moves: 1', 'and can be undone');
+    check(await count('#graph .g-state[tabindex="0"]') === 1, 'one state of the graph takes the Tab key');
+    const pressKey = async (key, code = key, vk = 0) => {
+      const k = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...k });
+      await sleep(30);
+    };
+    const onState = () => ev(`Number(document.activeElement?.dataset?.state ?? -1)`);
+    await ev(`document.querySelector('#graph .g-state[tabindex="0"]').focus()`);
+    await pressKey('Home', 'Home', 36);
+    check(await onState() === 0, `Home looks at the start (got ${await onState()})`);
+    await pressKey('ArrowRight', 'ArrowRight', 39);
+    check(await onState() === 1 && (await text('#graph-note')).startsWith('You are in kitchen'), `the arrow keys look along the lines (got ${await onState()}, '${await text('#graph-note')}')`);
+    await pressKey('ArrowLeft', 'ArrowLeft', 37);
+    await enter('document.activeElement');
+    check(await you() === 0 && await text('#status') === 'Moves: 0' && await onState() === 0, `Enter goes there and keeps the focus (state ${await you()}, focus ${await onState()})`);
+
+    // Where things are seen: on a laptop window the words of a lost game stay on the screen, and on
+    // a phone the dungeon does while a replay started far below it plays.
+    const inWindow = (sel) => ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+      return r.top >= -1 && r.bottom <= window.innerHeight + 1; })()`);
+    for (const [w, h] of [[1440, 900], [1366, 768], [1366, 640]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await ev(`window.scrollTo(0, 0)`);
+      await pickVersion('broken');
+      await press('#check');
+      await press('#findings button.play');
+      check(await inWindow('.stage') && await inWindow('#banner') && await inWindow('.carry'), `at ${w}x${h} the scene, the banner and the pockets are in the window`);
+    }
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await pickVersion('broken');
+    await press('#check');
+    await ev(`document.querySelector('#findings button.play').scrollIntoView({ block: 'center' })`);
+    await sleep(200);
+    await ev(`document.querySelector('#findings button.play').click()`);
+    await sleep(700);
+    check(await busy() && await inWindow('.stage'), 'on a phone the dungeon is in sight while Play it plays');
+    check(await idle(), 'the replay ends');
+    check(await inWindow('.stage') && await inWindow('#banner'), 'on a phone the dungeon and the banner are in sight after it');
+    check(await ev(`document.documentElement.scrollWidth`) <= 390, 'no horizontal page scroll on a phone');
+    await page.send('Emulation.clearDeviceMetricsOverride');
+
+    // While Relate loads, the first map is already there and says how far the loading is.
+    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*relate_bg.wasm' }] });
+    let held = null;
+    page.on((method, p) => { if (method === 'Fetch.requestPaused') held = p.requestId; });
+    await page.send('Page.navigate', { url: BASE });
+    for (let i = 0; i < 100 && !(held && await ev(`document.querySelectorAll('#map g.room').length`) > 0); i++) await sleep(50);
+    check(held !== null, 'the request for Relate is held back');
+    check(await hero() === 'kitchen' && await count('#map g.room') === 3, 'the first map is drawn before Relate is there');
+    check(await ev(`!document.querySelector('#loading').hidden && document.querySelector('main').getAttribute('aria-busy') === 'true'`)
+      && await ev(`[...document.querySelectorAll('button, select, #version input')].every((x) => x.disabled)`), 'the page says it is loading and nothing can be used');
+    check(await count('#map [role=button]') === 0 && await count('#graph .g-state') === 0, 'the preview is only a picture');
+    await page.send('Fetch.continueRequest', { requestId: held });
+    await page.send('Fetch.disable');
+    await loaded();
+    check(await ev(`document.querySelector('#loading').hidden`) && (await marks('')).length === 5, 'then the level itself is there');
+    check(problems.length === 0, `no console errors or failed requests while loading slowly:\n  ${problems.join('\n  ')}`);
+    await mapClick('#map .item[data-item="kitchen/key#0"]');
+    await enter(`document.querySelector(${JSON.stringify(passage('kitchen->garden'))})`);
 
     // The whole scenario again with reduced motion: moves are instant, nothing is left behind.
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -408,6 +503,18 @@ async function main() {
     await sleep(50);
     check(await idle(), 'the page loads the well');
     await shoot('well-start', BOTH);
+    // Other M: no room is a trap there, but the graph shows where the level is lost
+    await ev(`(() => { const s = document.querySelector('#level'); s.value = 'other-m-sector-3';
+      s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(50);
+    check(await idle(), 'the page loads Other M');
+    check((await text('#about')).includes('not from game data') && await ev(`document.querySelector('#about a').href`) === 'https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921',
+      `Other M says what it is and links its source (got '${await text('#about')}')`);
+    check(await ev(`[...document.querySelectorAll('#map .d-sign text')].every((x) => !x.textContent.includes('…'))`), 'no door sign of Other M is cut off');
+    await press('#check');
+    check((await marks('.trap')).length === 15 && await count('#graph .g-link.fatal') === 1 && (await trapRooms()).length === 0,
+      `Other M: 15 traps in the graph, none of them a room (got ${(await marks('.trap')).length})`);
+    await shoot('other-m-checked', BOTH);
     // check 7: the manor
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -417,11 +524,12 @@ async function main() {
     check(await ev(`document.querySelectorAll('#map .passage').length`) === 10, 'the manor has 10 corridors for its 18 exits');
     check(await ev(`document.querySelector('#map .action[data-action=pull_lever]').classList.contains('lever')`), 'the manor has its lever');
     await press('#check');
-    const manor = await text('#verdict');
-    check(manor.startsWith('SOFTLOCK — 35 trap states'), `manor verdict (got '${manor}')`);
+    const manor = await text('#verdict .detail');
+    check(manor === 'SOFTLOCK (119 states, 35 trap states, 6 fatal moves)', `manor verdict (got '${manor}')`);
     const manorFindings = await text('#findings');
-    check(manorFindings.includes('Fatal move: open hall->cellar'), `manor findings name open hall->cellar (got '${manorFindings}')`);
-    check(manorFindings.includes('(fatal in 6 different situations; the shortest is shown)'), 'manor findings carry the count note');
+    check(manorFindings.includes('Open the door from hall to cellar'), `manor findings name the cellar door (got '${manorFindings}')`);
+    check(manorFindings.includes('Fatal in 6 different situations'), 'manor findings carry the count note');
+    check((await marks('.trap')).length === 35 && await count('#graph .g-link.fatal') === 6, 'the manor graph shows 35 traps and 6 fatal lines');
     await shoot('manor-checked', BOTH);
     // Play it on the manor: stuck in the cellar, yet the other doors and corridors are left alone
     await press('#findings button.play');
@@ -432,37 +540,38 @@ async function main() {
     check(await ev(`(() => { const b = document.querySelector('#banner').getBoundingClientRect();
       return [...document.querySelectorAll('#map g.room .r-wall')].every((r) => { const q = r.getBoundingClientRect();
         return q.bottom <= b.top || q.top >= b.bottom; }); })()`), 'the banner covers no room');
-    await shoot('manor-stuck', [[1280, 720]]);
+    await shoot('manor-stuck', [[1440, 900]]);
     check(await text('#error') === '', `no error shown (got '${await text('#error')}')`);
 
     // 5b. the Random level button: a generated level, no versions, checked by Relate
-    const levelText = () => ev(`document.querySelector('#level').selectedOptions[0].textContent`);
+    const levelText = () => ev(`document.querySelector('#level').value`);
     const radiosOff = () => ev(`[...document.querySelectorAll('#version input')].every((r) => r.disabled && !r.checked)`);
     await press('#random');
-    let shown = await levelText();
-    check(shown.startsWith('random: gen-'), `#level shows a random option (got '${shown}')`);
+    let current = await levelText();
+    check(current.startsWith('random:gen-') && /^Generated level [0-9]+$/.test(await ev(`document.querySelector('#level').selectedOptions[0].textContent`)),
+      `#level shows a random option (got '${current}')`);
     check(await radiosOff(), 'the version radios are disabled and unchecked for a generated level');
     check(await text('#status') === 'Moves: 0', `status 'Moves: 0' on a random level (got '${await text('#status')}')`);
     check(await ev(`document.querySelectorAll('#map g.room').length`) > 0, 'the random level draws rooms');
     check(await ev(`document.querySelectorAll('#map .hero').length`) === 1 && (await hero()) !== null, 'the random level has its hero');
     check(await text('#verdict') === '', 'a random level starts unchecked');
     await press('#check');
-    const randomVerdict = await text('#verdict');
+    const randomVerdict = await text('#verdict .detail');
     check(/^(SOFTLOCK|OK)/.test(randomVerdict), `the random level gets a verdict (got '${randomVerdict}')`);
     for (let i = 0; i < 5; i++) {
       await press('#random');
       const next = await levelText();
-      check(next.startsWith('random: gen-') && next !== shown, `Random level changes the level (${shown} -> ${next})`);
+      check(next.startsWith('random:gen-') && next !== current, `Random level changes the level (${current} -> ${next})`);
       check(await ev(`document.querySelectorAll('#level option[data-random]').length`) === 1, 'one random option at most');
       check(await text('#verdict') === '' && await text('#status') === 'Moves: 0', 'a level switch resets verdict and moves');
-      shown = next;
+      current = next;
     }
     // pictures of two chosen generated levels, the second with 9 rooms and checked
     for (const name of shots ? ['gen-0006', 'gen-0130'] : []) {
       // the button picks at random among the other levels: make that pick ${name}, once
-      if (await levelText() !== `random: ${name}`) {
+      if (await levelText() !== `random:${name}`) {
         await ev(`(async () => { const index = await (await fetch('./data/index.json')).json();
-          const others = index.generated.filter((g) => 'random: ' + g.name !== document.querySelector('#level').selectedOptions[0].textContent);
+          const others = index.generated.filter((g) => 'random:' + g.name !== document.querySelector('#level').value);
           const i = others.findIndex((g) => g.name === ${JSON.stringify(name)});
           const random = Math.random;
           Math.random = () => (i + 0.5) / others.length;
@@ -471,7 +580,7 @@ async function main() {
         await sleep(20);
         check(await idle(), `the page loads ${name}`);
       }
-      check(await levelText() === `random: ${name}`, `the picture level ${name} is shown (got ${await levelText()})`);
+      check(await levelText() === `random:${name}`, `the picture level ${name} is shown (got ${await levelText()})`);
       await press('#check');
       await shoot(name, BOTH);
     }
@@ -562,7 +671,7 @@ async function main() {
     const markupSettled = await settle();
     check(markupSettled === 'resolved', `the page with markup in its data loads (${markupSettled}; #error: '${await text('#error')}')`);
     b = await buttons();
-    check(b.includes(MARKUP), `the move label is shown literally (got ${JSON.stringify(b)})`);
+    check(b.includes(MARKUP) && (await shown()).includes(MARKUP), `the move label is shown literally (got ${JSON.stringify(await shown())})`);
     const mapLabels = await ev(`[...document.querySelectorAll('#map .door title')].map((x) => x.textContent)`);
     check(mapLabels.some((t) => t.endsWith(`needs ${MARKUP}`)), `the exit requirement is shown literally on the map (got ${JSON.stringify(mapLabels)})`);
     // things the page has no drawing for still appear, with their names

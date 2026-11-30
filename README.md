@@ -42,8 +42,8 @@ Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
 ```
 
 The same Cypher also runs in the browser, through Relate's WebAssembly build: `softlock serve`
-starts a local page where you play the level, press `Check level` and get the same verdict and
-fatal move, with every query it ran listed on the page ([details](docs/commands.md#play-it-in-the-browser)).
+starts a local page where you play the level, press `Check level` and see the same verdict and
+fatal move in the graph of all reachable situations, with every query listed ([details](docs/commands.md#play-it-in-the-browser)).
 
 ![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
 

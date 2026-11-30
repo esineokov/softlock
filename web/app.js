@@ -1,31 +1,39 @@
-// The page: load a level graph into Relate (WebAssembly), show it as a dungeon and let a
-// person play it with the mouse. Every fact shown (rooms, exits, the current state, the moves)
-// is a row of a named Cypher query run through the engine; this file only fetches files, calls
-// queries, keeps the session and builds the panel. scene.js lays the dungeon out and
-// dungeon.js draws and animates it. Level data goes into the DOM as text only.
+// The page: load a level graph into Relate (WebAssembly), show it as a dungeon and as the graph
+// of all situations, and let a person play it. Every fact shown (rooms, exits, the current
+// state, the moves, the graph) is a row of a named Cypher query run through the engine; this
+// file only fetches files, calls queries, keeps the session and builds the panel. scene.js lays
+// the dungeon out and dungeon.js draws and animates it; states.js and graph.js do the same for
+// the state graph. Level data goes into the DOM as text only.
 //
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
-let QUERIES, applyMove, buildScene, createDungeon, fatalGroups, fatalNote, fatalText, itemsLeft, moveBadge, newGame,
-  restart, sceneState, statusLine, undo, verdictLine, walkthroughText, warningLines;
+let QUERIES, WASM_BYTES, applyMove, buildScene, createDungeon, createEngine, createGraph, fatalGroups, fatalNote, fatalText, itemsLeft,
+  legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
+  stepText, undo, verdictText, walkthroughText, warningLines;
 
-async function loadModules() {
-  const files = ['./vendor/relate-wasm/relate.js', './engine.js', './queries.js', './game.js', './scene.js', './dungeon.js'];
-  let mods;
+async function modules(files) {
   try {
-    mods = await Promise.all(files.map((f) => import(f)));
+    return await Promise.all(files.map((f) => import(f)));
   } catch (e) {
     throw new Error(`cannot load the page's scripts (${files.join(', ')}): ${e.message}`);
   }
-  const [relate, engine, queries, game, scene, dungeon] = mods;
+}
+
+async function loadModules() {
+  const [words, queries, engine, game, scene, dungeon, states, graph, preview] = await modules(
+    ['./words.js', './queries.js', './engine.js', './game.js', './scene.js', './dungeon.js', './states.js', './graph.js', './preview.js']);
+  ({ levelTitle, moveText, pretty, stepText } = words);
   ({ QUERIES } = queries);
+  ({ WASM_BYTES, createEngine } = engine);
   ({
     applyMove, fatalGroups, fatalNote, fatalText, itemsLeft, moveBadge, newGame, restart, statusLine,
-    undo, verdictLine, walkthroughText, warningLines,
+    undo, verdictText, walkthroughText, warningLines,
   } = game);
-  ({ buildScene, sceneState } = scene);
-  ({ createDungeon } = dungeon);
-  return { init: relate.default, RelateDb: relate.RelateDb, createEngine: engine.createEngine };
+  ({ buildScene, legendItems, sceneState } = scene);
+  ({ createDungeon, legendIcon } = dungeon);
+  ({ stateKind } = states);
+  ({ createGraph } = graph);
+  ({ previewRows } = preview);
 }
 
 const WASM = './vendor/relate-wasm/relate_bg.wasm';
@@ -41,10 +49,15 @@ const ui = {
   level: $('level'),
   random: $('random'),
   version: $('version'),
+  about: $('about'),
   radios: [...document.querySelectorAll('#version input[name=version]')],
   map: $('map'),
+  mapBox: document.querySelector('.map-box'),
   mapScroll: document.querySelector('.map-scroll'),
-  mapNote: $('map-note'),
+  legend: $('legend'),
+  loading: $('loading'),
+  loadingText: $('loading-text'),
+  loadingBar: $('loading-bar'),
   banner: $('banner'),
   pockets: $('pockets'),
   flags: $('flags'),
@@ -57,6 +70,14 @@ const ui = {
   verdict: $('verdict'),
   findings: $('findings'),
   walk: $('walk'),
+  query: $('query'),
+  queryCaption: $('query-caption'),
+  queryText: $('query-text'),
+  graph: $('graph'),
+  graphWrap: document.querySelector('.graph-wrap'),
+  graphCount: $('graph-count'),
+  graphNote: $('graph-note'),
+  graphLegend: $('graph-legend'),
   log: $('log'),
   logCount: $('log-count'),
   logLines: $('log-lines'),
@@ -77,6 +98,8 @@ const app = {
   items: [], // Q_WEB_ITEMS rows: the items lying in rooms at the start
   scene: null, // buildScene() of the loaded level
   dungeon: null, // the drawn scene (dungeon.js)
+  graph: null, // the drawn state graph (graph.js)
+  rows: null, // engine.graph() of the loaded level: the rows the state graph shows
   busy: false,
   view: 0, // bumped on every redraw of the move buttons; older buttons are ignored
   logRef: null, // the engine.log array the log list was drawn from
@@ -97,12 +120,87 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- rendering ----
 
-// The line under the scene: how to read it.
-function legend(inventory) {
-  const note = ['Click a lit passage, an item or a lever — or use the buttons', '★ the way out', 'chevrons: a drop, no way back',
-    'a sign by a door: what it needs', '⚠ and red mist: a trap (only after Check level)'];
-  if (inventory.length) note.push(`you start with: ${inventory.join(', ')}`);
-  return note.join(' · ');
+// The line under the scene: what the things on this map are.
+function renderLegend() {
+  if (!app.scene) {
+    ui.legend.replaceChildren();
+    return;
+  }
+  const marked = app.checked && (app.report.trapRooms.length > 0 || app.moves.some((m) => m.fatal === true));
+  ui.legend.replaceChildren(...legendItems(app.scene, { checked: app.checked, marked }).map(({ icon, text }) => {
+    const li = el('li');
+    li.append(legendIcon(icon), el('span', text));
+    return li;
+  }));
+}
+
+// A small picture of a mark of the state graph, for the legend under it.
+const NS = 'http://www.w3.org/2000/svg';
+function markIcon(...parts) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'ic');
+  svg.setAttribute('viewBox', '-12 -12 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [tag, attrs] of parts) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.append(node);
+  }
+  return svg;
+}
+const STAR = 'M0,-9 L2.4,-3.2 L8.6,-2.8 L3.8,1.2 L5.3,7.3 L0,4 L-5.3,7.3 L-3.8,1.2 L-8.6,-2.8 L-2.4,-3.2 Z';
+
+function renderGraphInfo() {
+  if (!app.rows) {
+    ui.graphCount.textContent = '';
+    ui.graphNote.textContent = '';
+    ui.graphLegend.replaceChildren();
+    return;
+  }
+  const { states, moves } = app.rows;
+  const kinds = states.map((s) => stateKind(s, app.checked));
+  const traps = kinds.filter((k) => k === 'trap').length;
+  ui.graphCount.textContent = `${plural(states.length, 'situation')}, ${plural(moves.length, 'move')}${app.checked ? `, ${plural(traps, 'trap')}` : ''}`;
+  const items = [
+    [markIcon(['circle', { r: 6, fill: app.checked ? '#3fae9a' : '#8890a6' }]), app.checked ? 'the goal can still be reached' : 'a situation'],
+    [markIcon(['circle', { r: 9, fill: 'none', stroke: '#f1ead8', 'stroke-width': 1.6, 'stroke-dasharray': '3.4 2.2' }]), 'the start'],
+  ];
+  if (kinds.includes('goal')) items.push([markIcon(['path', { d: STAR, fill: '#ffd86b' }]), 'the goal']);
+  if (traps) items.push([markIcon(['rect', { x: -5.5, y: -5.5, width: 11, height: 11, transform: 'rotate(45)', fill: '#ff5f52' }]), 'trap: the goal is out of reach']);
+  if (app.checked && moves.some((m) => m.fatal === true)) {
+    items.push([markIcon(['path', { d: 'M-11,0 H5', stroke: '#ff5f52', 'stroke-width': 4 }], ['polygon', { points: '11,0 3,-5 3,5', fill: '#ff5f52' }]), 'fatal move']);
+  }
+  items.push([markIcon(['circle', { r: 8, fill: 'rgba(143,176,255,0.22)', stroke: '#8fb0ff', 'stroke-width': 2.4 }]), 'you']);
+  ui.graphLegend.replaceChildren(...items.map(([svg, text]) => {
+    const li = el('li');
+    li.append(svg, el('span', text));
+    return li;
+  }));
+}
+
+// Under the graph: the situation pointed at, else the player's own.
+function renderGraphNote(text = null, id = null) {
+  const here = app.state?.id ?? null;
+  ui.graphNote.classList.toggle('looking', text !== null);
+  if (text === null || id === here) {
+    const mine = here === null ? '' : app.graph.describe(here);
+    ui.graphNote.textContent = mine && `You are ${mine.charAt(0).toLowerCase()}${mine.slice(1)}.`;
+  } else {
+    ui.graphNote.textContent = `${text}. Click to go there.`;
+  }
+}
+
+// What the level is about, in the words of its file.
+function renderAbout() {
+  const entry = app.entry;
+  ui.about.replaceChildren();
+  if (!entry) return;
+  ui.about.append(entry.generated ? 'Made by the benchmark generator. It may hold a trap or not.' : entry.about?.[app.version] ?? '');
+  if (!entry.generated && typeof entry.source === 'string' && entry.source.startsWith('https://')) {
+    const a = el('a', 'Source');
+    a.href = entry.source;
+    ui.about.append(' ', a);
+  }
 }
 
 function renderMoves(container, moves, checked, onPick) {
@@ -116,7 +214,8 @@ function renderMoves(container, moves, checked, onPick) {
     const b = el('button', undefined, 'move');
     b.type = 'button';
     b.disabled = app.busy;
-    b.append(el('span', move.label, 'label'));
+    b.dataset.label = move.label;
+    b.append(el('span', moveText(move.label), 'label'));
     const badge = moveBadge(move, checked);
     if (badge) b.append(el('span', `⚠ ${badge}`, 'badge'));
     b.addEventListener('click', (ev) => {
@@ -124,6 +223,12 @@ function renderMoves(container, moves, checked, onPick) {
       if (view !== app.view || ev.detail > 1) return;
       onPick(move);
     });
+    // where it would lead, on the map and in the graph
+    const hint = (on) => () => {
+      app.dungeon.hint(on ? move : null);
+      app.graph.hint(on ? move.dst : null);
+    };
+    for (const [type, on] of [['pointerenter', true], ['focus', true], ['pointerleave', false], ['blur', false]]) b.addEventListener(type, hint(on));
     container.append(b);
   }
 }
@@ -155,8 +260,11 @@ function renderPlay() {
   const status = statusLine(state, moves, game, app.checked);
   ui.status.textContent = status.text;
   ui.status.dataset.kind = status.kind;
-  ui.map.setAttribute('aria-label', `Dungeon map. You are in ${state.room}.`);
+  ui.map.setAttribute('aria-label', `Dungeon map. You are in ${pretty(state.room)}.`);
+  app.dungeon.hint(null);
+  app.graph.hint(null);
   renderMoves(ui.moves, moves, app.checked, play);
+  renderLegend();
   renderLog();
   return status;
 }
@@ -168,20 +276,38 @@ function renderReport() {
   ui.verdict.replaceChildren();
   ui.findings.replaceChildren();
   ui.walk.replaceChildren();
+  ui.query.hidden = true;
   if (!report) {
     delete ui.verdict.dataset.kind;
     return;
   }
-  ui.verdict.textContent = verdictLine(report);
+  const { headline, detail } = verdictText(report);
+  ui.verdict.append(el('p', headline, 'headline'), el('p', detail, 'detail'));
   ui.verdict.dataset.kind = report.verdict === 'OK' ? 'ok' : 'bad';
   for (const { move, count } of fatalGroups(report)) {
     const box = el('div', undefined, 'fatal');
-    const [head, ...rest] = fatalText(move);
-    box.append(el('p', head + fatalNote(count), 'fatal-head'));
-    for (const line of rest) box.append(el('p', line.trim(), 'fatal-line'));
+    const { move: name, steps, why } = fatalText(move);
+    box.append(el('p', name, 'fatal-head'));
+    const facts = el('dl');
+    const fact = (term, value) => {
+      const dd = el('dd');
+      dd.append(value);
+      facts.append(el('dt', term), dd);
+    };
+    if (steps === null) fact('How to get there', '(not computed)');
+    else if (steps.length === 0) fact('How to get there', 'It can be made from the start');
+    else if (steps.length === 1) fact('How to get there', steps[0]);
+    else {
+      const list = el('ol');
+      for (const step of steps) list.append(el('li', step));
+      fact('How to get there', list);
+    }
+    fact('Why it is fatal', why ?? '(not computed)');
+    box.append(facts);
+    if (count > 1) box.append(el('p', fatalNote(count), 'fatal-note'));
     const play = el('button', 'Play it', 'play');
     play.type = 'button';
-    play.setAttribute('aria-label', `Play it: replay the way into the trap through ${move.label}`);
+    play.setAttribute('aria-label', `Play it: replay the way into the trap, ${name}`);
     play.addEventListener('click', () => act(() => replay(move), { toMoves: true }));
     box.append(play);
     ui.findings.append(box);
@@ -192,10 +318,25 @@ function renderReport() {
     ui.walk.append(el('h3', heading));
     if (steps.length) {
       const list = el('ol');
-      for (const step of steps) list.append(el('li', step));
+      for (const step of steps) list.append(el('li', stepText(step)));
       ui.walk.append(list);
     }
   }
+  renderQuery(report);
+}
+
+// The query behind the verdict, as it ran: its two conditions wear the colours of the graph.
+function renderQuery(report) {
+  const run = app.engine.log.findLast((entry) => entry.name === 'Q_FATAL_MOVES');
+  if (!run) return; // an unbeatable level has no winnable state to leave
+  const found = report.fatalMoves.length > 0;
+  ui.queryCaption.textContent = `${found ? 'The query that found it' : 'The query that looked for one'}, run in this tab: `
+    + `${plural(run.rows, 'row')} in ${run.ms.toFixed(1)} ms`;
+  const marks = { 'a.winnable = true': 'q-safe', 'b.winnable IS NULL': 'q-doom' };
+  const text = QUERIES.Q_FATAL_MOVES.replace(/\s+/g, ' ').replace(/ (WHERE|RETURN|ORDER BY) /g, '\n$1 '); // broken into lines for this narrow column
+  const parts = text.split(/(a[.]winnable = true|b[.]winnable IS NULL)/);
+  ui.queryText.replaceChildren(...parts.map((part) => (marks[part] ? el('span', part, marks[part]) : part)));
+  ui.query.hidden = false;
 }
 
 function clearPlay(message) {
@@ -203,8 +344,11 @@ function clearPlay(message) {
   app.state = null;
   app.moves = [];
   app.scene = null;
+  app.rows = null;
   app.dungeon?.load(null);
-  ui.mapNote.textContent = '';
+  app.graph?.load(null);
+  ui.legend.replaceChildren();
+  renderGraphInfo();
   ui.pockets.textContent = NONE;
   ui.flags.textContent = NONE;
   ui.status.textContent = message;
@@ -214,8 +358,8 @@ function clearPlay(message) {
   renderLog();
 }
 
-// A generated level shows as one extra option of the level selector, `random: gen-0007`; it
-// goes away as soon as a named level is loaded.
+// A generated level shows as one extra option of the level selector; it goes away as soon as a
+// named level is loaded.
 const randomValue = (entry) => `random:${entry.name}`;
 
 function syncRandomOption() {
@@ -227,7 +371,7 @@ function syncRandomOption() {
   const o = old ?? el('option');
   o.dataset.random = '1';
   o.value = randomValue(app.entry);
-  o.textContent = `random: ${app.entry.name}`;
+  o.textContent = levelTitle(app.entry);
   if (!old) ui.level.append(o);
 }
 
@@ -323,6 +467,8 @@ async function show(game, { move = null } = {}) {
   const view = sceneState(app.scene, {
     state, moves, itemsLeft: itemsLeft(app.items, game), checked: app.checked, trapRooms: app.report?.trapRooms ?? [],
   });
+  app.graph.update(game);
+  renderGraphNote();
   await app.dungeon.update(view, { animate: true, move, status: status.text });
 }
 
@@ -331,12 +477,24 @@ function runCheck() {
   if (app.report) return;
   app.report = app.engine.check();
   app.checked = true;
+  app.rows = app.engine.graph();
+  app.graph.mark(app.rows);
+  renderGraphInfo();
+}
+
+// Brings the dungeon back into sight before something plays on it.
+function showStage() {
+  const box = ui.mapBox.getBoundingClientRect();
+  if (box.top >= 0 && box.top < window.innerHeight * 0.4) return;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  ui.mapBox.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 }
 
 // "Play it": restarts and replays the way to a fatal move and the move itself, one move at a
 // time, matching each label against the moves Relate offers from the state reached so far.
 async function replay(f) {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  showStage();
   await show(restart(app.game));
   for (const label of [...(f.path ?? []), f.label]) {
     await sleep(still ? REPLAY_STILL_MS : REPLAY_BEAT_MS);
@@ -345,6 +503,28 @@ async function replay(f) {
     await show(applyMove(app.game, move), { move });
   }
 }
+
+// The game that leads to a state along a shortest path: the moves are matched by their labels,
+// and where several moves share one (two keys in a room), by where they end.
+function wayTo(id) {
+  const steps = app.engine.pathTo(id);
+  const follow = (game, i) => {
+    if (i === steps.length) return game.current === id ? game : null;
+    for (const move of app.engine.moves(game.current)) {
+      const end = move.label === steps[i] ? follow(applyMove(game, move), i + 1) : null;
+      if (end) return end;
+    }
+    return null;
+  };
+  const game = follow(restart(app.game), 0);
+  if (!game) throw new Error(`cannot find the way to state ${id}`);
+  return game;
+}
+
+// A click on a state of the graph takes the game there at once.
+const goTo = (id) => {
+  if (app.state && id !== app.state.id) act(() => show(wayTo(id)));
+};
 
 async function fetchJson(url) {
   let res;
@@ -391,6 +571,7 @@ async function loadGraph(file, entry, version) {
   app.walkShown = false;
   app.items = [];
   renderReport();
+  renderAbout();
   try {
     app.items = app.engine.rows('Q_WEB_ITEMS');
     const startId = app.engine.startId();
@@ -406,7 +587,9 @@ async function loadGraph(file, entry, version) {
       inventory,
     });
     app.dungeon.load(app.scene);
-    ui.mapNote.textContent = legend(inventory);
+    app.rows = app.engine.graph();
+    app.graph.load(app.rows);
+    renderGraphInfo();
     await show(newGame(startId));
   } catch (e) {
     clearPlay('Not loaded.');
@@ -418,17 +601,65 @@ function defaultVersion(entry) {
   return entry.broken ? 'broken' : 'fixed';
 }
 
+// ---- start ----
+
+const MB = (n) => (n / 1e6).toFixed(1);
+
+// relate_bg.wasm, counted as it arrives. Its size is in the response unless it is compressed.
+async function fetchWasm(onProgress) {
+  const res = await fetch(WASM);
+  if (!res.ok) throw new Error(`cannot load ${WASM}: HTTP ${res.status}`);
+  if (!res.body || typeof TransformStream !== 'function') return res;
+  const said = res.headers.get('content-encoding') ? 0 : Number(res.headers.get('content-length'));
+  const total = said || WASM_BYTES;
+  let got = 0;
+  const counted = res.body.pipeThrough(new TransformStream({
+    transform(chunk, out) {
+      got += chunk.byteLength;
+      onProgress(Math.min(got, total), total);
+      out.enqueue(chunk);
+    },
+  }));
+  return new Response(counted, { headers: { 'content-type': 'application/wasm' } });
+}
+
+function showProgress(got, total) {
+  const share = Math.round((100 * got) / total);
+  ui.loadingText.textContent = share < 100
+    ? `Loading Relate, the graph database this page runs on: ${MB(got)} of ${MB(total)} MB`
+    : 'Starting Relate…';
+  ui.loadingBar.style.width = `${share}%`;
+  ui.loading.setAttribute('aria-valuenow', String(share));
+}
+
+async function startEngine() {
+  const wasm = fetchWasm(showProgress);
+  wasm.catch(() => {}); // reported below, once the scripts are there
+  const [relate] = await modules(['./vendor/relate-wasm/relate.js']);
+  try {
+    return await createEngine(relate.default, relate.RelateDb, await wasm);
+  } catch (e) {
+    throw new Error(`cannot start Relate (WebAssembly): ${e.message}`);
+  }
+}
+
+// The first level's map while Relate loads: nothing on it can be used yet.
+async function preview(entry, version) {
+  const graph = await fetchJson(`./${entry[version]}`);
+  const rows = previewRows(graph);
+  const scene = buildScene({ ...rows, layout: graph.layout, startRoom: rows.start.room });
+  app.dungeon.load(scene);
+  await app.dungeon.update(sceneState(scene, { state: rows.start, moves: [], itemsLeft: rows.items, checked: false, trapRooms: [] }));
+}
+
 async function start() {
   app.busy = true;
   syncControls();
+  ui.loading.hidden = false;
   try {
-    const { init, RelateDb, createEngine } = await loadModules();
-    let engine;
-    try {
-      engine = await createEngine(init, RelateDb, WASM);
-    } catch (e) {
-      throw new Error(`cannot start Relate (WebAssembly): ${e.message}`);
-    }
+    await loadModules();
+    const starting = startEngine();
+    starting.catch(() => {}); // reported below: the index is read first
     const index = await fetchJson(INDEX);
     if (index?.format !== 1 || !Array.isArray(index.levels) || index.levels.length === 0) {
       throw new Error(`${INDEX} lists no levels in format 1`);
@@ -437,21 +668,26 @@ async function start() {
       throw new Error(`${INDEX} has a malformed list of generated levels`);
     }
     index.generated ??= [];
-    app.engine = engine;
-    app.index = index;
     app.dungeon = createDungeon(ui.map, { onMove: play, pockets: ui.pockets, flags: ui.flags, banner: ui.banner, scroll: ui.mapScroll });
+    app.graph = createGraph(ui.graph, { onPick: goTo, onHover: renderGraphNote, box: ui.graphWrap });
     ui.level.replaceChildren(...index.levels.map((lv) => {
-      const o = el('option', lv.name);
+      const o = el('option', levelTitle(lv));
       o.value = lv.name;
       return o;
     }));
     const first = index.levels[0];
+    // only a picture: if it fails, the level itself is loaded below all the same
+    await preview(first, defaultVersion(first)).catch(() => app.dungeon.load(null));
+    app.engine = await starting;
+    app.index = index;
+    ui.loading.hidden = true;
     await loadLevel(first, defaultVersion(first));
   } catch (e) {
     if (app.state === null) clearPlay('Not loaded.');
     showError(`Error: ${e.message}`);
     throw e;
   } finally {
+    ui.loading.hidden = true;
     app.busy = false;
     syncControls();
   }

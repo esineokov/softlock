@@ -1,7 +1,8 @@
 // Session logic and text formatting for the page. Pure functions over plain data: no DOM,
 // no Relate. Every conclusion (winnable, traps, fatal moves) arrives already computed by
-// Cypher; this file only keeps the current state id and history, and words the results the
-// way softlock.report does in Python.
+// Cypher; this file only keeps the current state id and history, and words the results: a plain
+// sentence first, then the same counts softlock.report prints in Python.
+import { pretty, reasonText, stepText } from './words.js';
 
 const plural = (n, word) => (n === 1 ? `${n} ${word}` : `${n} ${word}s`);
 
@@ -45,10 +46,20 @@ export function moveBadge(move, checked) {
   return checked && move.fatal === true ? 'leads into a trap' : null;
 }
 
-export function verdictLine(report) {
-  if (report.verdict === 'OK') return 'OK — no reachable state is a dead end';
-  if (report.verdict === 'UNBEATABLE') return 'UNBEATABLE — the goal cannot be reached at all';
-  return `${report.verdict} — ${plural(report.traps.length, 'trap state')}, ${plural(report.fatalMoves.length, 'fatal move')}`;
+// The verdict twice: in plain words, and with the counts the command line prints.
+export function verdictText(report) {
+  const states = plural(report.states, 'state');
+  if (report.verdict === 'OK') {
+    return { headline: 'No trap in this level', detail: `OK (${states}, no softlocks)` };
+  }
+  if (report.verdict === 'UNBEATABLE') {
+    return { headline: 'This level cannot be won', detail: `UNBEATABLE (${states}; the goal cannot be reached from the start)` };
+  }
+  const n = fatalGroups(report).length;
+  return {
+    headline: `${plural(n, 'move')} ${n === 1 ? 'makes' : 'make'} this level unwinnable`,
+    detail: `${report.verdict} (${states}, ${plural(report.traps.length, 'trap state')}, ${plural(report.fatalMoves.length, 'fatal move')})`,
+  };
 }
 
 // One entry per exit/item/action that is fatal: its shortest explained occurrence (any
@@ -70,13 +81,17 @@ export function fatalGroups(report) {
   return out;
 }
 
+// A fatal move in words: the move, the steps to it (empty: from the start) and why it is fatal;
+// `steps` and `why` are null when they were not computed.
 export function fatalText(f) {
-  const how = f.path == null ? '(not computed)' : f.path.length ? f.path.join(', ') : 'from the start';
-  return [`Fatal move: ${f.label}`, `  how to get there: ${how}`, `  why: ${f.reason == null ? '(not computed)' : f.reason}`];
+  return {
+    move: stepText(f.label),
+    steps: f.path == null ? null : f.path.map(stepText),
+    why: f.reason == null ? null : reasonText(f.reason),
+  };
 }
 
-// Same wording as softlock.report.render after a `Fatal move:` line.
-export const fatalNote = (count) => (count > 1 ? `  (fatal in ${count} different situations; the shortest is shown)` : '');
+export const fatalNote = (count) => (count > 1 ? `Fatal in ${count} different situations; the shortest way to one is shown.` : '');
 
 export function walkthroughText(report) {
   if (report.verdict === 'UNBEATABLE' || report.walkthrough == null) {
@@ -86,9 +101,15 @@ export function walkthroughText(report) {
   return { heading: `One way to win (${plural(report.walkthrough.length, 'move')})`, steps: [...report.walkthrough] };
 }
 
+// An item id is `room/name#n`.
+function itemText(id) {
+  const m = /^([A-Za-z_][A-Za-z0-9_]*)[/]([A-Za-z_][A-Za-z0-9_]*)#[0-9]+$/.exec(id);
+  return m ? `the ${pretty(m[2])} in ${pretty(m[1])}` : `item ${id}`;
+}
+
 export function warningLines(report) {
   return [
-    ...report.deadRooms.map((x) => `Warning: room '${x}' is never reachable`),
-    ...report.deadItems.map((x) => `Warning: item '${x}' is never picked up`),
+    ...report.deadRooms.map((x) => `Warning: ${pretty(x)} is never reachable`),
+    ...report.deadItems.map((x) => `Warning: ${itemText(x)} is never picked up`),
   ];
 }

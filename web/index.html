@@ -3,25 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>SoftLock — can the player get stuck?</title>
-<link rel="icon" href="data:,">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#12141b">
+<title>SoftLock: can the player get stuck?</title>
+<meta name="description" content="Play a small dungeon, then let a graph database check every situation the player can reach: one Cypher query names the move after which the level cannot be won.">
+<!-- For link previews only: absolute addresses of the published page; the page itself loads nothing from them. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="SoftLock: can the player get stuck?">
+<meta property="og:description" content="Play the level, then let the graph answer. Relate runs in your browser tab and finds the move that makes a level unwinnable.">
+<meta property="og:image" content="https://esineokov.github.io/softlock/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A dungeon map with a traveller trapped in a red cellar, and the graph of all situations below it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231c202b'/%3E%3Cpath fill='%23ffc861' d='M16 5a6.5 6.5 0 0 0-3.2 12.2L11 27h10l-1.8-9.8A6.5 6.5 0 0 0 16 5z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header class="top">
   <h1>SoftLock</h1>
+  <p class="tagline">Can the player get stuck for good? Play the level, then let the graph answer.</p>
+  <nav class="links" aria-label="Project">
+    <a href="https://github.com/esineokov/softlock">Source and docs</a>
+    <a href="https://github.com/relatedb/relate">What is Relate?</a>
+  </nav>
+</header>
+
+<div class="level-bar">
   <div class="pick">
-    <label class="level-pick">Level <select id="level" disabled></select></label>
-    <button type="button" id="random" disabled>Random level</button>
+    <label class="level-pick"><span>Level</span> <select id="level" disabled></select></label>
     <fieldset id="version">
       <legend class="sr-only">Version of the level</legend>
       <label><input type="radio" name="version" value="broken" checked disabled> with the trap</label>
       <label><input type="radio" name="version" value="fixed" disabled> fixed</label>
     </fieldset>
+    <button type="button" id="random" disabled>Random level</button>
   </div>
-  <p class="tagline">Can the player get stuck for good? Play the level, then let the graph answer.</p>
-</header>
+  <p id="about"></p>
+</div>
 
 <p id="error" role="alert" hidden></p>
 
@@ -31,14 +50,19 @@
       <div class="map-scroll" role="region" tabindex="0" aria-label="Dungeon map, scrollable">
         <svg id="map" role="group" aria-label="Dungeon map" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>
+      <div id="loading" class="loading" role="progressbar" aria-label="Loading Relate" aria-valuemin="0" aria-valuemax="100" hidden>
+        <span id="loading-text">Loading Relate, the graph database this page runs on</span>
+        <span class="bar"><span id="loading-bar"></span></span>
+      </div>
     </div>
     <p id="banner" class="banner" aria-hidden="true" hidden></p>
     <dl class="carry">
       <div><dt>Pockets</dt><dd id="pockets">—</dd></div>
       <div><dt>Flags</dt><dd id="flags">—</dd></div>
     </dl>
-    <p id="map-note" class="note"></p>
   </section>
+
+  <ul id="legend" class="legend" aria-label="What is on the map"></ul>
 
   <section class="side" aria-label="Play">
     <p id="status" data-kind="loading" aria-live="polite" tabindex="-1">Loading Relate…</p>
@@ -55,10 +79,24 @@
         <button type="button" id="check" class="primary" disabled>Check level</button>
         <button type="button" id="walkthrough" disabled>Show walkthrough</button>
       </div>
-      <p id="verdict" aria-live="polite"></p>
+      <div id="verdict" aria-live="polite"></div>
       <div id="findings"></div>
       <div id="walk"></div>
+      <figure id="query" class="query" hidden>
+        <figcaption id="query-caption"></figcaption>
+        <pre id="query-text" tabindex="0" aria-label="The Cypher query that finds fatal moves"></pre>
+      </figure>
     </section>
+  </section>
+
+  <section class="graph-box" aria-labelledby="graph-title">
+    <div class="graph-head">
+      <h2 id="graph-title">Every situation the player can reach</h2>
+      <p id="graph-count"></p>
+    </div>
+    <div class="graph-wrap"><svg id="graph" role="group" aria-label="State graph" xmlns="http://www.w3.org/2000/svg"></svg></div>
+    <p id="graph-note"></p>
+    <ul id="graph-legend" class="legend" aria-label="What the marks mean"></ul>
   </section>
 </main>
 

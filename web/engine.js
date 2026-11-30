@@ -7,6 +7,9 @@ import { QUERIES } from './queries.js';
 const FORMAT = 1;
 const BATCH = 2000;
 
+// The size of relate_bg.wasm, for the progress line: a compressed response does not say it.
+export const WASM_BYTES = 7184533;
+
 // Labels and relationship types cannot be query parameters, so the loader puts them into the
 // statement text. They come from the exported graph; anything but a plain name is refused.
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -195,10 +198,20 @@ class Engine {
   startId() {
     return this.rows('Q_START')[0].id;
   }
+
+  // Every state and every move of the level, for the state graph.
+  graph() {
+    return { states: this.rows('Q_WEB_GRAPH_STATES'), moves: this.rows('Q_WEB_GRAPH_MOVES') };
+  }
+
+  // The labels of a shortest way from the start to a state.
+  pathTo(id) {
+    return id === this.startId() ? [] : this.#steps('Q_PATH_TO_STATE', { id });
+  }
 }
 
-// `init` and `RelateDb` come from the vendored relate.js; `wasm` is the URL of relate_bg.wasm
-// (browser) or its bytes (Node).
+// `init` and `RelateDb` come from the vendored relate.js; `wasm` is the response with
+// relate_bg.wasm (browser) or its bytes (Node).
 export async function createEngine(init, RelateDb, wasm) {
   await init({ module_or_path: wasm });
   return new Engine(RelateDb);

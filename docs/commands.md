@@ -105,15 +105,19 @@ The level is shown as a small dungeon seen from above: stone rooms joined by cor
 with a sign for what they need, a portcullis for a flag, items on the floor, a lever, a drop
 marked with chevrons where there is no way back, and a hooded traveller with a lantern who walks
 where you send him. All of it is original inline SVG drawn for this project (no images, sprites
-or fonts are loaded). The rooms are laid out on a grid from the positions in the level file
+or fonts are loaded). Under the dungeon stands the graph of every situation the player can reach,
+one mark per state, a column per number of moves from the start; it follows the game, and a click on
+a mark (or the arrow keys and Enter) takes the game there along a shortest path. The rooms are laid out on a grid from the positions in the level file
 (a map of more than six columns is folded, so a long level stays on the stage), and
 one corridor is drawn for each of the level's passages; this drawing step finds nothing out
 about the level. You play with the mouse or the keyboard (click a lit passage, an item or the
 lever on the map, or a move in the list; `Undo`, `Restart`; pick a level and its version "with
-the trap" or "fixed"). The scene shows nothing about traps until you press `Check level`: then
-the verdict appears, trap rooms fill with red mist, a warning sign marks a fatal move, and
-walking into a trap turns the room red, with the words "You are stuck" under the scene
-(`Play it` replays the way into the trap). `Show walkthrough` gives a way to win.
+the trap" or "fixed"). Nothing is shown about traps until you press `Check level`: then the verdict
+appears with the query that found it, and the graph lights up from the goal backwards: circles for
+states that can still win, red squares for traps, a thick red line for a fatal move. On the map, rooms
+that are always a trap fill with red mist, a warning sign marks a fatal move, and walking into a trap
+turns the room red, with the words "You are stuck" under the scene (`Play it` replays the way into
+the trap). `Show walkthrough` gives a way to win.
 `Random level` loads one of 30 generated levels, never the one already shown
 (15 with a softlock and 15 without); a generated level has a single version. The 30 levels come from the
 same seeded generator as the benchmark and are chosen at export time by Python, but the page learns
@@ -188,15 +192,29 @@ Trap states (2), from which the goal can no longer be reached:
 ## Picture of the graphs
 
 `softlock picture LEVEL -o FILE.html` writes one standalone HTML file: no JavaScript, no external
-resources, inline CSS and two inline SVG pictures (it also prints when opened from disk). The first is
-the room map (start room with a thick border, goal room gold, each exit labelled with what it
-requires). The second is the state graph: the column of a state is its distance from the start in
-moves, the row is the order of its id; green states can still reach the goal, red states are traps,
-gold is the goal, the start has a thick ring, and each fatal move is a thick red arrow with its label.
-Hover a state for its room, inventory and flags. The colours come from `Q_TRAPS` and `Q_FATAL_MOVES`;
-the drawing only does the layout. Above 400 states the state graph is not drawn and the file says
-`state graph too large to draw (N states)`; an `INCOMPLETE` level gets a banner and no red or green.
-The exit code is 0 whenever the file was written, whatever the verdict.
+resources, inline CSS and inline SVG. It follows the light or dark theme of the system and prints in
+the light one.
+
+- The head: the verdict, one sentence that says what it means, and under it what `softlock check`
+  prints (each different fatal move with the shortest way to it and the reason, or the shortest
+  walkthrough, and the warnings).
+- The room map: the start room has a thick border and the goal room a double gold one, both with their
+  name above; the text at an arrow is what the exit requires.
+- The state graph: the column of a state is its distance from the start in moves, the order inside a
+  column is chosen so that fewer lines cross. A circle (green) can still reach the goal, a square
+  (red) is a trap, a star (gold) is the goal, the start has a ring, and a fatal move is a thick red
+  arrow. Each different fatal move is labelled once, if there is a free place for the label; the other
+  arrows have their text in the tooltip.
+- The table of states: the graph as text, one row for each drawn state with its room, items, flags,
+  class and moves. Hover over a state for the same facts, or select it (click, tap, or Tab and Enter)
+  to go to its row; the number in the row leads back to the state.
+
+The graph of every level in this repository fits a window about 1280 px wide; on a narrower screen a
+picture shrinks until its text is 9 px and then scrolls in its box. The verdict and the classes come
+from the same queries as `softlock check` (`Q_TRAPS`, `Q_FATAL_MOVES`); the drawing only does the
+layout. Above 400 states the state graph and the table are left out and the file says
+`state graph too large to draw (N states)`. An `INCOMPLETE` level gets a banner, and its states are
+dashed circles without a class. The exit code is 0 whenever the file was written, whatever the verdict.
 
 ```
 softlock picture levels-broken/one-key-two-doors.yaml -o docs/one-key-two-doors.html
@@ -204,7 +222,7 @@ softlock picture levels-broken/one-key-two-doors.yaml -o docs/one-key-two-doors.
 
 The result: [docs/one-key-two-doors.html](one-key-two-doors.html) (screenshot below).
 
-![Room map and state graph of one-key-two-doors](one-key-two-doors.png)
+![Report of one-key-two-doors: verdict, fatal move, room map, state graph and table of states](one-key-two-doors.png)
 
 ## Ask an agent (MCP)
 

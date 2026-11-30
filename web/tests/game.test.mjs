@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newGame, applyMove, undo, restart, moveCount, statusLine, moveBadge,
-  verdictLine, fatalGroups, fatalText, fatalNote, warningLines, walkthroughText, itemsLeft,
+  verdictText, fatalGroups, fatalText, fatalNote, warningLines, walkthroughText, itemsLeft,
 } from '../game.js';
 
 const mv = (dst, label = 'go') => ({ dst, kind: 'exit', label, ref: label, fatal: false });
@@ -64,12 +64,15 @@ const rep = (over = {}) => ({
   deadRooms: [], deadItems: [], walkthrough: null, trapRooms: [], ...over,
 });
 
-test('verdictLine', () => {
-  assert.equal(verdictLine(rep()), 'SOFTLOCK — 2 trap states, 1 fatal move');
-  assert.equal(verdictLine(rep({ traps: [1], fatalMoves: [rep().fatalMoves[0], rep().fatalMoves[0]] })),
-    'SOFTLOCK — 1 trap state, 2 fatal moves');
-  assert.equal(verdictLine(rep({ verdict: 'OK' })), 'OK — no reachable state is a dead end');
-  assert.equal(verdictLine(rep({ verdict: 'UNBEATABLE' })), 'UNBEATABLE — the goal cannot be reached at all');
+test('verdictText: plain words first, then the counts the command line prints', () => {
+  const f = rep().fatalMoves[0];
+  assert.deepEqual(verdictText(rep()), { headline: '1 move makes this level unwinnable', detail: 'SOFTLOCK (5 states, 2 trap states, 1 fatal move)' });
+  assert.deepEqual(verdictText(rep({ traps: [1], fatalMoves: [f, { ...f, src: 3 }] })),
+    { headline: '1 move makes this level unwinnable', detail: 'SOFTLOCK (5 states, 1 trap state, 2 fatal moves)' }, 'one move, fatal in two situations');
+  assert.equal(verdictText(rep({ fatalMoves: [f, { ...f, ref: 'b' }] })).headline, '2 moves make this level unwinnable');
+  assert.deepEqual(verdictText(rep({ verdict: 'OK', states: 1 })), { headline: 'No trap in this level', detail: 'OK (1 state, no softlocks)' });
+  assert.deepEqual(verdictText(rep({ verdict: 'UNBEATABLE' })),
+    { headline: 'This level cannot be won', detail: 'UNBEATABLE (5 states; the goal cannot be reached from the start)' });
 });
 
 test('fatalGroups: one per ref, shortest path, ties by smallest src, with count', () => {
@@ -84,24 +87,25 @@ test('fatalGroups: one per ref, shortest path, ties by smallest src, with count'
 });
 
 test('fatalText and warningLines', () => {
-  const f = { label: 'open kitchen->cellar', path: ['take key in kitchen'], reason: 'key is spent' };
-  assert.deepEqual(fatalText(f), [
-    'Fatal move: open kitchen->cellar',
-    '  how to get there: take key in kitchen',
-    '  why: key is spent',
-  ]);
-  assert.equal(fatalText({ ...f, path: ['a', 'b'] })[1], '  how to get there: a, b');
-  assert.equal(fatalText({ ...f, path: [] })[1], '  how to get there: from the start');
-  assert.deepEqual(warningLines(rep({ deadRooms: ['r1', 'r2'], deadItems: ['k'] })), [
-    "Warning: room 'r1' is never reachable",
-    "Warning: room 'r2' is never reachable",
-    "Warning: item 'k' is never picked up",
+  const f = { label: 'open kitchen->cellar', path: ['take key in kitchen'], reason: 'key is spent, but kitchen->garden still needs it' };
+  assert.deepEqual(fatalText(f), {
+    move: 'Open the door from kitchen to cellar',
+    steps: ['Take the key in kitchen'],
+    why: 'key is spent, but the way from kitchen to garden still needs it',
+  });
+  assert.deepEqual(fatalText({ ...f, path: [] }).steps, []);
+  assert.deepEqual(fatalText({ label: 'x y', path: null, reason: null }), { move: 'x y', steps: null, why: null });
+  assert.deepEqual(warningLines(rep({ deadRooms: ['wine_cellar', 'r2'], deadItems: ['r3/key#0', 'odd'] })), [
+    'Warning: wine cellar is never reachable',
+    'Warning: r2 is never reachable',
+    'Warning: the key in r3 is never picked up',
+    'Warning: item odd is never picked up',
   ]);
 });
 
-test('fatalNote: the CLI wording, only for more than one situation', () => {
+test('fatalNote: only for more than one situation', () => {
   assert.equal(fatalNote(1), '');
-  assert.equal(fatalNote(6), '  (fatal in 6 different situations; the shortest is shown)');
+  assert.equal(fatalNote(6), 'Fatal in 6 different situations; the shortest way to one is shown.');
 });
 
 test('walkthroughText', () => {

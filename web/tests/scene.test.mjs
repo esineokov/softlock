@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { buildScene, corridorGroups, iconKind, meets, pointAt, sceneState } from '../scene.js';
+import {
+  MARK, SIGN_FONT, SIGN_LINE, actionBox, buildScene, corridorGroups, iconKind, itemBox, legendItems, meets, pointAt, sceneState, signLines,
+  textWidth, wayOutBoxes,
+} from '../scene.js';
 import { applyMove, itemsLeft, newGame } from '../game.js';
+import { pretty } from '../words.js';
 import { nodeEngine } from './node-engine.mjs';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../data/${path}.json`, import.meta.url), 'utf8'));
@@ -111,6 +115,14 @@ function checkGeometry(scene, input) {
   const hits = (p, q) => Math.abs(p.x - q.x) < (p.w + q.w) / 2 && Math.abs(p.y - q.y) < (p.h + q.h) / 2;
   const half = scene.passages[0].width / 2 + 4.5; // a corridor with its walls
   for (const { d, i } of doors) {
+    for (const r of scene.rooms) { // a round sign may touch the edge of a wall, a sign in words may not
+      const touch = d.lines ? 0 : 4;
+      assert.ok(!hits(d.sign, { x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w - touch, h: r.h - touch }), `the sign of ${d.id} lies on room ${r.name}`);
+    }
+    if (d.label) checkSign(d);
+    else assert.equal(d.lines, null, `only a sign in words has lines (${d.id})`);
+    const [off, reach] = Math.abs(d.angle) === 90 ? [d.sign.y - d.y, d.sign.h / 2] : [d.sign.x - d.x, d.sign.w / 2];
+    assert.ok(Math.abs(off) <= reach - 8, `the sign of ${d.id} is beside its door`);
     assert.ok(d.sign.x - d.sign.w / 2 >= 0 && d.sign.x + d.sign.w / 2 <= scene.width && d.sign.y - d.sign.h / 2 >= 0
       && d.sign.y + d.sign.h / 2 <= scene.height, `the sign of ${d.id} is inside the canvas`);
     scene.passages.forEach((p, k) => {
@@ -118,7 +130,7 @@ function checkGeometry(scene, input) {
         const s = { a: p.points[j - 1], b: p.points[j] };
         if (k !== i) assert.ok(gap([d.x, d.y], s) >= 30, `door ${d.id} is ${gap([d.x, d.y], s)} px from corridor ${p.id}`);
         const band = { x: (s.a[0] + s.b[0]) / 2, y: (s.a[1] + s.b[1]) / 2, w: Math.abs(s.a[0] - s.b[0]) + 2 * half, h: Math.abs(s.a[1] - s.b[1]) + 2 * half };
-        if (k !== i) assert.ok(!hits(d.sign, band), `the sign of ${d.id} lies on corridor ${p.id}`);
+        assert.ok(!hits(d.sign, k === i ? { ...band, w: band.w - 1, h: band.h - 1 } : band), `the sign of ${d.id} lies on corridor ${p.id}`);
       }
     });
     for (const o of doors) {
@@ -129,10 +141,45 @@ function checkGeometry(scene, input) {
   }
   for (const it of scene.items) assert.ok(inside(room.get(it.room), [it.x, it.y], 6), `item ${it.id} lies inside ${it.room}`);
   for (const a of scene.actions) assert.ok(inside(room.get(a.room), [a.x, a.y], 6), `action ${a.id} stands inside ${a.room}`);
+  for (const r of scene.rooms) checkRoom(scene, r);
+}
+
+// A sign in words: nothing lost, short lines, room for them on the sign.
+function checkSign(d, whole = true) {
+  if (whole) assert.equal(d.lines.join(' '), pretty(d.label).trim().split(/\s+/).join(' '), `the sign of ${d.id} says all of it`);
+  assert.ok(d.lines.length >= 1 && d.lines.length <= 4, `${d.lines.length} lines on the sign of ${d.id}`);
+  for (const line of d.lines) {
+    assert.ok(line.length <= 18, `'${line}' is too long for a sign`);
+    assert.ok(textWidth(line, SIGN_FONT) + 8 <= d.sign.w, `'${line}' fits across the sign of ${d.id}`);
+  }
+  assert.ok(d.lines.length * SIGN_LINE + 4 <= d.sign.h, `the lines fit down the sign of ${d.id}`);
+  assert.ok(SIGN_FONT >= 9.5);
+}
+
+// Nothing in a room covers another thing in it: the name plate, the way out, what lies and
+// stands there, and the trap sign.
+function checkRoom(scene, r) {
+  const meet = (p, q) => p.x < q.x + q.w - 0.01 && q.x < p.x + p.w - 0.01 && p.y < q.y + q.h - 0.01 && q.y < p.y + p.h - 0.01;
+  const { inner } = r;
+  const within = (b, top = 0) => b.x >= inner.x - 0.01 && b.x + b.w <= inner.x + inner.w + 0.01 && b.y >= inner.y - top - 0.01 && b.y + b.h <= inner.y + inner.h + 0.01;
+  const things = [...scene.items.filter((i) => i.room === r.name).map(itemBox), ...scene.actions.filter((a) => a.room === r.name).map(actionBox)];
+  assert.equal(r.plate.text, r.goal ? `${pretty(r.name)} ★` : pretty(r.name));
+  assert.ok(within(r.plate), `the plate of ${r.name} is inside the room`);
+  assert.ok(r.plate.squeeze || textWidth(r.plate.text, 12) + 10 <= r.plate.w, `the plate of ${r.name} is as wide as its text`);
+  assert.equal(r.exit !== null, r.goal);
+  const way = r.goal ? wayOutBoxes(r.exit) : [];
+  for (const b of way) {
+    assert.ok(within(b, 1.5), `the way out is inside ${r.name}`);
+    assert.ok(!meet(b, r.plate), `the plate of ${r.name} covers the way out`);
+    for (const o of things) assert.ok(!meet(b, o), `a thing in ${r.name} stands on the way out`);
+  }
+  const mark = { x: r.mark.x, y: r.mark.y, w: MARK, h: MARK };
+  assert.ok(within(mark), `the trap sign is inside ${r.name}`);
+  for (const o of [r.plate, ...way, ...things]) assert.ok(!meet(mark, o), `the trap sign of ${r.name} covers something`);
 }
 
 for (const name of ['one-key-two-doors', 'other-m-sector-3', 'the-manor', 'the-well']) {
-  test(`buildScene ${name}: rooms, passages and doors`, () => {
+  test(`buildScene ${name}: rooms, passages, doors, signs and the way out`, () => {
     for (const set of ['levels-broken', 'levels']) {
       const input = inputOf(read(`${set}/${name}`));
       checkGeometry(buildScene(input), input);
@@ -158,7 +205,120 @@ test('buildScene: a level of seven columns is folded and fits the stage without 
     const scene = buildScene(inputOf(read(`${set}/other-m-sector-3`)));
     assert.ok(scene.width * 0.84 <= 900, `width ${scene.width}`); // MIN_SCALE; the stage is 922 px wide on a 1280 px page
     assert.ok(scene.height > scene.width / 4, `${scene.width} x ${scene.height}`);
+    assert.ok(scene.width <= 1150 && scene.height <= 520, `${scene.width} x ${scene.height}`);
   }
+});
+
+test('buildScene other-m-sector-3: the signs say the whole condition, name by name', () => {
+  const scene = buildScene(inputOf(read('levels-broken/other-m-sector-3')));
+  const signs = Object.fromEntries(scene.passages.flatMap((p) => p.doors).filter((d) => d.lines).map((d) => [d.id, d.lines]));
+  assert.deepEqual(signs, {
+    'next_room->ice_beam_room': ['not', 'end door unlocked', 'or end door passed'],
+    'next_room->ice_beam_room#2': ['end door unlocked', 'and not', 'end door passed'],
+    'refinery_basement->past_red_door': ['not basement', 'door stuck'],
+  });
+});
+
+test('signLines: short lines, broken before and/or, then between names; an ellipsis only past four lines', () => {
+  assert.deepEqual(signLines('not lantern'), ['not lantern']);
+  assert.deepEqual(signLines('key or lantern'), ['key or lantern']);
+  assert.deepEqual(signLines('red_key and blue_key or gem'), ['red key', 'and blue key', 'or gem']);
+  assert.deepEqual(signLines('key >= 2 and lantern'), ['key >= 2', 'and lantern']);
+  assert.deepEqual(signLines('not end_door_unlocked'), ['not', 'end door unlocked']);
+  assert.deepEqual(signLines('spends key, rope'), ['spends key, rope']);
+  assert.deepEqual(signLines('  key   and  (rope) '), ['key and (rope)']);
+  assert.deepEqual(signLines(''), []);
+  assert.deepEqual(signLines('supercalifragilisticexpialidocious'), ['supercalifragilist', 'icexpialidocious'], 'a word too long for a line is cut, not lost');
+  const long = signLines('not (bridge_burned or rope_cut) and (lantern or torch) and silver_key >= 3 and not gate_closed');
+  assert.equal(long.length, 4);
+  assert.ok(long[3].endsWith('…') && long.every((l) => l.length <= 18), long.join(' / '));
+  for (let chars = 11; chars <= 18; chars++) {
+    const text = 'end_door_unlocked and not end_door_passed';
+    const lines = signLines(text, chars);
+    assert.ok(lines.every((l) => l.length <= chars));
+    if (!lines.at(-1).endsWith('…')) assert.equal(lines.join(' '), pretty(text));
+  }
+});
+
+test('buildScene: signs in words find a free place on every generated level, whatever the doors need', () => {
+  const texts = ['not end_door_unlocked or end_door_passed', 'key >= 2 and lantern', 'not lantern', 'throne_room_open and not gate_closed'];
+  for (const name of generated) {
+    const input = inputOf(read(`generated/${name}`));
+    input.exits = input.exits.map((e, i) => (i % 4 === 1 ? { ...e, requires: texts[i % 3] } : e));
+    const scene = buildScene(input);
+    assert.ok(scene.passages.some((p) => p.doors.some((d) => d.lines)), name);
+    checkGeometry(scene, input);
+  }
+});
+
+test('buildScene: a sign past four lines ends with an ellipsis and keeps the full text for the tooltip', () => {
+  const requires = 'not (bridge_burned or rope_cut) and (lantern or torch) and silver_key >= 3 and not gate_closed';
+  const scene = tiny([exit('a->b', 'a', 'b', { requires }), exit('b->c', 'b', 'c')]);
+  const d = doorOf(scene, 'a->b');
+  checkSign(d, false);
+  assert.ok(d.lines[3].endsWith('…'));
+  assert.deepEqual([d.label, d.needs], [requires, requires]);
+});
+
+test('the way out makes way for a long name, items and actions', () => {
+  const build = (goalRoom, items, actions) => buildScene({
+    layout: { a: [0, 0], [goalRoom]: [1, 0] }, rooms: ['a', goalRoom], goalRoom, startRoom: 'a', inventory: [],
+    items: items.map((name, i) => ({ id: `${goalRoom}/${name}#${i}`, name, room: goalRoom })),
+    actions: actions.map((id) => ({ id, room: goalRoom, requires: 'true', sets: ['lit'], consumes: [] })),
+    exits: [{ id: `a->${goalRoom}`, src: 'a', dst: goalRoom, requires: 'true', passage: null, door: null }],
+  });
+  const place = (scene) => {
+    const r = scene.rooms.find((x) => x.goal);
+    return [Math.round(r.exit.x - r.inner.x), Math.round(r.exit.y - r.inner.y)];
+  };
+  assert.deepEqual(place(build('gate', [], [])), [102, 26], 'a short name leaves it in its corner');
+  assert.deepEqual(place(build('gate', ['key', 'rope', 'gem'], [])), [102, 26]);
+  for (const [room, items, actions] of [
+    ['past_red_door', [], []], ['the_observatory_tower', ['key', 'rope', 'gem'], []], ['past_red_door', [], ['pull_lever']],
+    ['past_red_door', ['key'], ['pull_lever']], ['gate', ['key', 'key', 'key'], ['pull_lever']], ['past_red_door', ['widget'], []],
+    ['past_red_door', [], ['pull_lever', 'press_lever']],
+  ]) {
+    const scene = build(room, items, actions);
+    for (const r of scene.rooms) checkRoom(scene, r);
+  }
+});
+
+test('names in the picture are words; the ids stay as they are', () => {
+  const scene = buildScene(inputOf(read('levels-broken/other-m-sector-3')));
+  const r = scene.rooms.find((x) => x.name === 'past_red_door');
+  assert.equal(r.plate.text, 'past red door ★');
+  assert.ok(scene.rooms.find((x) => x.name === 'lava_area').plate.w < r.plate.w, 'the plate follows its text');
+  const odd = buildScene({
+    layout: { a: [0, 0], b: [1, 0] }, rooms: ['a', 'b'], goalRoom: 'b', startRoom: 'a', inventory: [],
+    items: [{ id: 'a/old_coin#0', name: 'old_coin', room: 'a' }, { id: 'a/key#0', name: 'key', room: 'a' }],
+    actions: [{ id: 'read_the_very_old_inscription', room: 'a', requires: 'true', sets: [], consumes: [] }],
+    exits: [{ id: 'a->b', src: 'a', dst: 'b', requires: 'true', passage: null, door: null }],
+  });
+  const { inner } = odd.rooms[0];
+  assert.deepEqual(odd.items.map((i) => [i.id, i.tag?.text ?? null]), [['a/old_coin#0', 'old coin'], ['a/key#0', null]]);
+  const [act] = odd.actions;
+  assert.equal(act.tag.text, 'read the very old inscription');
+  for (const t of [odd.items[0], act]) {
+    const middle = t.x + t.tag.dx;
+    assert.ok(middle - t.tag.w / 2 >= inner.x - 0.01 && middle + t.tag.w / 2 <= inner.x + inner.w + 0.01, `${t.tag.text} stays between the walls`);
+  }
+});
+
+test('legendItems: only what the scene has, in order; a trap only when one is marked after the check', () => {
+  const icons = (...args) => legendItems(...args).map((x) => x.icon);
+  const manor = buildScene(inputOf(read('levels-broken/the-manor')));
+  assert.deepEqual(legendItems(manor), [
+    { icon: 'goal', text: 'the way out' }, { icon: 'walk', text: 'lit passage: click to walk' }, { icon: 'item', text: 'item: click to take' },
+    { icon: 'lever', text: 'lever: click to use' }, { icon: 'door', text: 'sign by a door: what it needs' }, { icon: 'drop', text: 'drop: no way back' }]);
+  assert.deepEqual(legendItems(manor, { checked: true, marked: true }).at(-1), { icon: 'trap', text: 'leads to a trap' });
+  assert.equal(icons(manor, { checked: true, marked: false }).includes('trap'), false);
+  assert.equal(icons(manor, { checked: false, marked: true }).includes('trap'), false);
+  assert.deepEqual(icons(buildScene(inputOf(read('levels/other-m-sector-3')))), ['goal', 'walk', 'lever', 'door', 'drop']);
+  assert.deepEqual(icons(tiny([exit('a->b', 'a', 'b'), exit('b->a', 'b', 'a')])), ['goal', 'walk']);
+  const bare = (over) => buildScene({ layout: { a: [0, 0] }, rooms: ['a'], goalRoom: null, startRoom: 'a', items: [], actions: [], exits: [], ...over });
+  assert.deepEqual(icons(bare({})), []);
+  const acts = [{ id: 'sing', room: 'a', requires: 'true', sets: [], consumes: [] }, { id: 'pull_lever', room: 'a', requires: 'true', sets: ['x'], consumes: [] }];
+  assert.deepEqual(legendItems(bare({ actions: acts })), [{ icon: 'lever', text: 'lever: click to use' }, { icon: 'pedestal', text: 'pedestal: click to use' }]);
 });
 
 test('buildScene is deterministic and does not change its input', () => {
