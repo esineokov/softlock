@@ -87,6 +87,15 @@ that logic: puzzle games, adventure games, metroidvania-like maps, single dungeo
 and randomizer logic. It runs on every change, locally or in CI, and points at the exact move
 that makes the level unwinnable, with a reason.
 
+Who it helps, by kind of trap. The three cases below are public; SoftLock was **not** run on these
+games, and the last column is the level construct that expresses the same kind of rule:
+
+| Public case | Kind of trap | In SoftLock |
+|---|---|---|
+| [Metroid: Other M](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921), Sector 3 door | steps done in an unforeseen order | flag and `not` in `requires` (`other-m-sector-3`) |
+| [Hollow Knight: Silksong](https://store.steampowered.com/news/externalpost/steam_community_announcements/1813041031353886), 14 Oct 2025, Grand Gate | area visited before all switches were on | flags and `sets` |
+| [Animal Well](https://store.steampowered.com/news/externalpost/steam_community_announcements/6890025005350641740), 14 Jun 2024, fallen stalactite | cut off from an item you need | one-way exit and an item (`the-well`) |
+
 It does not replace playtesting or test bots. A hand count of softlock fixes in public Steam
 patch notes (our own sample of a few dozen games, one rater, November 2026) put item, key, door
 and quest-order logic at roughly 13-20% of the fixes; the larger share came from scripts,
