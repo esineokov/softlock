@@ -38,12 +38,12 @@ Read this with its limits:
   make the tab unresponsive during `Check level`; the shipped demo levels have at most 6 fatal
   moves.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
-  26 November 2026): Chrome and Edge only. The other browsers were not tested here.
+  30 November 2026): Chrome and Edge only. The other browsers were not tested here.
 
   | Browser | Version | Result |
   |---|---|---|
-  | Chrome | 157.0.8103.80 | pass (also under the sub-path `/softlock/`) |
-  | Edge | 158.0.4370.33 | pass (also under the sub-path `/softlock/`) |
+  | Chrome | 158.0.8127.88 | pass (also under the sub-path `/softlock/`) |
+  | Edge | 158.0.4370.45 | pass (also under the sub-path `/softlock/`) |
   | Firefox | not installed | not tested |
   | Safari | not available on Windows | not tested |
 
