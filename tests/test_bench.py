@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 from softlock.gen import generate
 from softlock.bench import run_bench, summarize, map_reachable
 from softlock.model import load_level
@@ -30,7 +32,7 @@ def test_bench_command_writes_results(tmp_path, capsys):
     out = tmp_path / "r.md"
     assert main(["bench", "--count", "5", "--seed", "1", "--out", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
-    assert "softlock bench --count 5 --seed 1" in text and "relate-db 1.2.0" in text
+    assert "softlock bench --count 5 --seed 1" in text and f"relate-db {version('relate-db')}" in text
     assert "synthetic" in text
     assert "5 levels" in capsys.readouterr().out
 
