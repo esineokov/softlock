@@ -82,6 +82,20 @@ RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS 
        m.ref AS ref, m.consumed AS consumed ORDER BY src, label
 ```
 
+`Q_FATAL_PATHS`: the same definition as one statement over paths, without the marks: a path to the
+goal exists before the move and none exists after it. It gives the same moves (tests compare the two
+on every shipped level and on generated ones), but asks for two paths per move, so the verdict uses
+the marks: on 4,802 states it took 2.0 s, marking and `Q_FATAL_MOVES` together 0.28 s. The page shows
+it and, on levels of up to 500 states, checks the marks against it. Why this is a question for a
+graph database: [why-a-graph.md](why-a-graph.md).
+
+```cypher
+MATCH (a:State)-[m:MOVE]->(b:State)
+WHERE EXISTS { MATCH ANY SHORTEST (a)-[:MOVE]->*(:State {goal: true}) }
+  AND NOT EXISTS { MATCH ANY SHORTEST (b)-[:MOVE]->*(:State {goal: true}) }
+RETURN a.id AS src, b.id AS dst, m.label AS label ORDER BY src, label
+```
+
 `Q_REASON`: why a move is fatal. It joins the state graph with the level graph: which spent
 item is still needed by the goal (only when no copy of it is left after the move), or by an exit
 or action that a winning path uses. Skipped are doors already opened, the other side of the door
@@ -137,8 +151,8 @@ path to each fatal move, and rooms or items that are never reached.
 
 The page runs the queries above unchanged. `softlock web` writes `web/queries.js` from the same
 Python constants (`MARK_WINNABLE_SEED`, `MARK_WINNABLE_STEP`, `Q_TRAPS`, `Q_FATAL_MOVES`,
-`Q_REASON`, `Q_REASON_CHANGED` and the page's own move and map queries), so the Cypher text is
-not written twice. The same text therefore runs in two Relate builds: the Python package
+`Q_FATAL_PATHS`, `Q_REASON`, `Q_REASON_CHANGED` and the page's own move and map queries), so the
+Cypher text is not written twice. The same text therefore runs in two Relate builds: the Python package
 (`relate-db`) in the command line, and the WebAssembly build (`@relate/relate-wasm`) in the page.
 
 The WASM build cannot open a `graph.json` store directly, so `softlock web` exports each level

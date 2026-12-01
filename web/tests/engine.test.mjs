@@ -31,6 +31,17 @@ test('check finds the softlock and explains the fatal move', async () => {
   assert.deepEqual(r.walkthrough, ['take key in kitchen', 'open kitchen->garden']);
 });
 
+test('check asks for the fatal moves twice, by marks and by paths, and refuses two different answers', async () => {
+  const engine = await nodeEngine();
+  engine.load(BROKEN);
+  const r = engine.check();
+  const asked = engine.log.filter((e) => e.name === 'Q_FATAL_MOVES' || e.name === 'Q_FATAL_PATHS');
+  assert.deepEqual(asked.map((e) => [e.name, e.rows]), [['Q_FATAL_MOVES', 1], ['Q_FATAL_PATHS', 1]]);
+  assert.deepEqual(engine.rows('Q_FATAL_PATHS').map((x) => [x.src, x.dst, x.label]), r.fatalMoves.map((x) => [x.src, x.dst, x.label]));
+  raw(engine, 'MATCH (s:State) WHERE s.winnable IS NULL SET s.winnable = true'); // marks that are wrong
+  assert.throws(() => engine.check(), /Q_FATAL_PATHS and Q_FATAL_MOVES disagree/);
+});
+
 test('moves from the start state', async () => {
   const engine = await nodeEngine();
   engine.load(BROKEN);

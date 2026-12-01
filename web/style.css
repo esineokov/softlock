@@ -381,7 +381,7 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 .graph-box { margin-top: 12px; padding: 10px 14px 12px; background: var(--cave); border: 1px solid #2c2f3b; border-radius: 10px; }
 .graph-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 18px; }
 .graph-head h2 { font: 700 18px/1.3 var(--display); }
-#graph-count, #graph-note { color: var(--muted); font-size: 13.5px; }
+#graph-count, #graph-note, #graph-what { color: var(--muted); font-size: 13.5px; }
 #graph-note { min-height: 20px; overflow-wrap: anywhere; }
 #graph-note.looking { color: var(--text); }
 .graph-wrap { margin: 4px 0; }

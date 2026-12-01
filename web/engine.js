@@ -10,6 +10,9 @@ const BATCH = 2000;
 // The size of relate_bg.wasm, for the progress line: a compressed response does not say it.
 export const WASM_BYTES = 7184533;
 
+// Q_FATAL_PATHS asks for two paths per move, so it is left out on a level larger than this.
+export const PATHS_MAX_STATES = 500;
+
 // Labels and relationship types cannot be query parameters, so the loader puts them into the
 // statement text. They come from the exported graph; anything but a plain name is refused.
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -183,6 +186,14 @@ class Engine {
       path: r.src !== start.id ? this.#steps('Q_PATH_TO_STATE', { id: r.src }) : [],
       reason: this.#reason(r.src, r.dst, r.dst_room, r.kind),
     }));
+    // The same answer once more from the definition itself, one statement over paths that uses no
+    // marks: a path to the goal exists before the move and none after it. Both have to agree.
+    if (states <= PATHS_MAX_STATES) {
+      const key = (rows) => JSON.stringify(rows.map((r) => [r.src, r.dst, r.label]));
+      if (key(this.rows('Q_FATAL_PATHS')) !== key(report.fatalMoves)) {
+        throw new Error(`${lvl.name}: Q_FATAL_PATHS and Q_FATAL_MOVES disagree`);
+      }
+    }
     report.walkthrough = start.goal === true ? [] : this.#steps('Q_SHORTEST');
     return { ...report, verdict: traps.length > 0 ? 'SOFTLOCK' : 'OK' };
   }

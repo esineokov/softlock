@@ -27,6 +27,19 @@ WHERE a.winnable = true AND b.winnable IS NULL
 RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS label,
        m.ref AS ref, m.consumed AS consumed ORDER BY src, label"""
 
+# The definition of a fatal move as one statement over paths: before the move a path to the goal
+# exists, after it none does. It needs no marks (`->*` allows zero moves, so a goal state reaches
+# itself) and gives the same moves as Q_FATAL_MOVES; tests compare the two. The verdict still comes
+# from the marks, because this one asks for two paths per move and is slower on big graphs.
+# Measured: 2.0 s on 4,802 states and 10,633 moves, against 0.28 s for marking and Q_FATAL_MOVES
+# together; on the 119 states of the broken manor both take 20 to 25 ms.
+# It is what the page shows and checks the marks against; run_checks does not run it.
+Q_FATAL_PATHS = """\
+MATCH (a:State)-[m:MOVE]->(b:State)
+WHERE EXISTS { MATCH ANY SHORTEST (a)-[:MOVE]->*(:State {goal: true}) }
+  AND NOT EXISTS { MATCH ANY SHORTEST (b)-[:MOVE]->*(:State {goal: true}) }
+RETURN a.id AS src, b.id AS dst, m.label AS label ORDER BY src, label"""
+
 # What else needed the spent item and is used on a winning path: joins the state graph
 # with the level graph. A needer is an exit or action that a winning path uses, or the goal.
 # Skipped: the move itself, a door already open in the source state, the other side of the

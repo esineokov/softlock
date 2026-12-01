@@ -11,8 +11,8 @@ import json
 from pathlib import Path
 
 from softlock.checks import (
-    Q_DEAD_ITEMS, Q_DEAD_ROOMS, Q_FATAL_MOVES, Q_LEVEL, Q_PATH_TO_STATE, Q_REASON, Q_REASON_CHANGED,
-    Q_SHORTEST, Q_START, Q_STATE_COUNT, Q_TRAPS, analyze,
+    Q_DEAD_ITEMS, Q_DEAD_ROOMS, Q_FATAL_MOVES, Q_FATAL_PATHS, Q_LEVEL, Q_PATH_TO_STATE, Q_REASON,
+    Q_REASON_CHANGED, Q_SHORTEST, Q_START, Q_STATE_COUNT, Q_TRAPS, analyze,
 )
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.gen import generate
@@ -91,6 +91,7 @@ QUERIES: dict[str, str] = {
     "Q_START": Q_START,
     "Q_TRAPS": Q_TRAPS,
     "Q_FATAL_MOVES": Q_FATAL_MOVES,
+    "Q_FATAL_PATHS": Q_FATAL_PATHS,
     "Q_REASON": Q_REASON,
     "Q_REASON_CHANGED": Q_REASON_CHANGED,
     "Q_DEAD_ROOMS": Q_DEAD_ROOMS,

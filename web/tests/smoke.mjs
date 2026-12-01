@@ -302,7 +302,7 @@ async function main() {
     check(await count('#graph .g-link.fatal') === 1 && await text('#graph-count') === '5 situations, 5 moves, 2 traps', 'one fatal line in the graph');
     check(await ev(`document.querySelector('#graph .g-state.trap').getAttribute('aria-label')`).then((l) => l.endsWith('(trap: the goal can no longer be reached)')),
       'a trap says so in its name');
-    check((await text('#query-text')).startsWith('MATCH (a:State)-[m:MOVE]->(b:State)') && (await text('#query-caption')).startsWith('The query that found it, run in this tab: 1 row in'),
+    check((await text('#query-text')).startsWith('MATCH (a:State)-[m:MOVE]->(b:State)') && (await text('#query-caption')).startsWith('A path to the goal before the move, none after it. Asked in this tab: 1 row in') && (await text('#query-text')).includes('NOT EXISTS'),
       `the query is shown (got '${await text('#query-caption')}')`);
     check((await text('#legend')).includes('leads into a trap'), 'the legend of the map now names the trap');
     check(JSON.stringify(await trapRooms()) === '["cellar"]', `only cellar is a trap room (got ${JSON.stringify(await trapRooms())})`);
@@ -362,7 +362,7 @@ async function main() {
       '#check is enabled again');
     await press('#check');
     check(JSON.stringify(await verdict()) === '["No trap in this level","OK (10 states, no softlocks)"]', `fixed verdict (got ${JSON.stringify(await verdict())})`);
-    check((await marks('.trap')).length === 0 && (await text('#query-caption')).startsWith('The query that looked for one, run in this tab: 0 rows in'), 'no trap in the graph, 0 rows');
+    check((await marks('.trap')).length === 0 && (await text('#query-caption')).endsWith('ms') && (await text('#query-caption')).includes('Asked in this tab: 0 rows in'), 'no trap in the graph, 0 rows');
     };
 
     await scenario(false);

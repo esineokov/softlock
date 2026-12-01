@@ -1,5 +1,6 @@
 import pathlib
 import re
+import shutil
 
 from softlock import checks, store
 
@@ -7,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 PAGES = [README, *sorted((ROOT / "docs").glob("*.md"))]
 QUERIES = (store.MARK_WINNABLE_SEED, store.MARK_WINNABLE_STEP, checks.Q_TRAPS, checks.Q_FATAL_MOVES,
-           checks.Q_REASON, checks.Q_REASON_CHANGED)
+           checks.Q_FATAL_PATHS, checks.Q_REASON, checks.Q_REASON_CHANGED)
 
 
 def _text(page: pathlib.Path) -> str:
@@ -40,6 +41,25 @@ def test_documented_queries_are_the_real_ones():
     assert shown
     for block in shown:
         assert _norm(block) in {_norm(q) for q in QUERIES}
+
+
+def test_the_questions_of_why_a_graph_run_on_the_committed_store(tmp_path):
+    page = _text(ROOT / "docs" / "why-a-graph.md")
+    definition, ways, wander = re.findall(r"```cypher\n(.*?)```", page, re.DOTALL)
+    assert _norm(definition) == _norm(checks.Q_FATAL_PATHS)
+    shutil.copytree(ROOT / "stores" / "levels-broken" / "the-manor", tmp_path / "manor")  # never open the committed one
+    db = store.open_store(tmp_path / "manor")
+    try:
+        fatal, ways, wander = ([dict(r) for r in db.execute(q).fetchall()] for q in (definition, ways, wander))
+        rooms = db.execute("MATCH (r:Room) RETURN count(r) AS n").single()["n"]
+    finally:
+        db.close()
+    assert len(ways) == 35 and "(35 rows)" in page
+    assert ways[0] == {"trap": 7, "room": "cellar", "way": ["take key in hall", "open hall->cellar"]}
+    assert "trap 7, cellar, `take key in hall`, `open hall->cellar`" in page
+    assert len(wander) == len(fatal) == 6 and "(6 rows)" in page
+    assert wander[0] == {"src": 1, "fatal_move": "open hall->cellar", "situations": 30, "rooms": 9} and rooms == 10
+    assert "after `open hall->cellar` in state 1 there are 30 situations in 9 of the 10 rooms" in page
 
 
 def test_no_overclaiming_in_readme_or_docs():

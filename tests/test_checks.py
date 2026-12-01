@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from softlock.model import load_level, parse_level
 from softlock.checks import analyze
 from softlock.report import render, exit_code
@@ -301,3 +303,54 @@ def test_goal_is_blamed_when_the_last_copy_is_spent():
     pit = [f for f in analyze(_two_keys_and_a_pit()).fatal_moves if f.label == "open a->pit"]
     one = [f for f in pit if f.path == ("take key in a",)]
     assert [f.reason for f in one] == ["key is spent, but the goal still needs it"]
+
+
+def _fatal_moves_three_ways(level):
+    """(src, dst, label) of every fatal move: from the marks, from the paths, from the paths alone."""
+    from softlock.checks import Q_FATAL_MOVES, Q_FATAL_PATHS
+    from softlock.expand import expand
+    from softlock.store import build_store
+    graph = expand(level)
+    assert graph.complete
+    db = build_store(level, graph)
+
+    def rows(q):
+        return [(r["src"], r["dst"], r["label"]) for r in db.execute(q).fetchall()]
+
+    try:
+        marks, paths = rows(Q_FATAL_MOVES), rows(Q_FATAL_PATHS)
+        db.execute("MATCH (s:State) REMOVE s.winnable")
+        assert rows(Q_FATAL_MOVES) == []
+        return marks, paths, rows(Q_FATAL_PATHS)
+    finally:
+        db.close()
+
+
+def test_fatal_paths_equal_the_marks_on_every_shipped_level():
+    files = [p for d in ("levels", "levels-broken") for p in sorted(Path(d).glob("*.yaml"))
+             if p.name != "expected.yaml"]
+    assert len(files) >= 8
+    for p in files:
+        marks, paths, unmarked = _fatal_moves_three_ways(load_level(p))
+        assert marks == paths == unmarked, p
+        assert bool(marks) == (p.parent.name == "levels-broken"), p
+
+
+def test_fatal_paths_equal_the_marks_on_generated_levels():
+    from softlock.gen import generate
+    found = 0
+    for seed in range(1, 41):
+        marks, paths, unmarked = _fatal_moves_three_ways(generate(seed))
+        assert marks == paths == unmarked, seed
+        found += len(marks)
+    assert found > 0
+
+
+def test_fatal_paths_of_an_unbeatable_level_and_of_a_start_at_the_goal():
+    stuck = _lv({"start": "a", "goal": {"room": "c"}, "rooms": {"a": {}, "b": {}, "c": {}},
+                 "exits": [{"from": "a", "to": "b", "both": True}]})
+    assert analyze(stuck).verdict == "UNBEATABLE"
+    done = _lv({"start": "a", "goal": {"room": "a"}, "rooms": {"a": {}, "pit": {}},
+                "exits": [{"from": "a", "to": "pit"}]})
+    for level in (stuck, done):
+        assert _fatal_moves_three_ways(level) == ([], [], [])

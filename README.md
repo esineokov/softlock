@@ -111,21 +111,23 @@ level editor yet.
 - **Why this mode:** a verdict stays inspectable next to the level it is about. Anyone can open the
   store with the Relate CLI, Python or MCP, read-only, and re-run the query behind a verdict.
 - **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the
-  player can reach, joined by the moves between them. A softlock is a move from a state that can
-  still reach the goal to one that cannot.
+  player can reach, joined by the moves between them.
 
-Python expands the level into states and moves and draws no conclusions; every conclusion is a
-Cypher query on the stored graph. Two of them, copied from the code (a test fails if they diverge):
+**Why a graph database:** a trap is not a wrong value, it is a missing path. The question is whether
+a path to the goal exists, of any length and with loops; Cypher asks it in one statement and can
+return the path itself. Compared with SQL, and what SQL does better: [docs/why-a-graph.md](docs/why-a-graph.md).
+A fatal move, copied from the code (a test fails if they diverge):
 
 ```cypher
-MATCH (s:State)-[:MOVE]->(w:State)
-WHERE w.winnable = true AND s.winnable IS NULL
-WITH DISTINCT s SET s.winnable = true
-RETURN count(s) AS c
+MATCH (a:State)-[m:MOVE]->(b:State)
+WHERE EXISTS { MATCH ANY SHORTEST (a)-[:MOVE]->*(:State {goal: true}) }
+  AND NOT EXISTS { MATCH ANY SHORTEST (b)-[:MOVE]->*(:State {goal: true}) }
+RETURN a.id AS src, b.id AS dst, m.label AS label ORDER BY src, label
 ```
 
-This step, repeated until it returns 0, marks every state that can still reach the goal. A fatal
-move then leads from a winnable state to one that is not:
+Python expands the level into states and moves and draws no conclusions; every conclusion is a
+Cypher query. The verdict uses the same definition over marks, which is faster on big graphs: Cypher
+marks every state that can still reach the goal (`winnable`), one step back at a time, and then asks:
 
 ```cypher
 MATCH (a:State)-[m:MOVE]->(b:State)
@@ -193,7 +195,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 | `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
 | `web/` | The browser page. `web/data/` is derived from `levels/` and `levels-broken/` by `softlock web` and checked in CI by `softlock web --check`; `web/queries.js` is generated from the Python query constants. Neither is edited by hand. |
 | `web/vendor/relate-wasm/` | Relate for WebAssembly, vendored unmodified (see the disclosure below). |
-| `bench/results.md` | The measured result below. |
+| `bench/` | `results.md`: the measured result below; `sql_compare.py`: the same questions in Cypher and SQL. |
 
 The YAML files are the source of truth; a store is derived data, rebuilt by `softlock build <folder>`.
 How to write a level: [docs/level-format.md](docs/level-format.md).

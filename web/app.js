@@ -164,6 +164,7 @@ function renderGraphInfo() {
   ui.graphCount.textContent = `${plural(states.length, 'situation')}, ${plural(moves.length, 'move')}${app.checked ? `, ${plural(traps, 'trap')}` : ''}`;
   const items = [];
   if (kinds.includes('open')) items.push([markIcon(['circle', { r: 6, fill: '#8890a6' }]), 'a situation']);
+  items.push([markIcon(['path', { d: 'M-11,0 H11', stroke: '#8890a6', 'stroke-width': 2 }]), 'a move (no arrow: both ways)']);
   if (kinds.includes('safe')) items.push([markIcon(['circle', { r: 6, fill: '#3fae9a' }]), 'the goal can still be reached']);
   items.push([markIcon(['circle', { r: 9, fill: 'none', stroke: '#f1ead8', 'stroke-width': 1.6, 'stroke-dasharray': '3.4 2.2' }]), 'the start']);
   if (kinds.includes('goal')) items.push([markIcon(['path', { d: STAR, fill: '#ffd86b' }]), 'the goal']);
@@ -259,7 +260,7 @@ function renderLog() {
 
 const play = (move) => act(() => show(applyMove(app.game, move), { move }), { toMoves: true });
 
-// The panel: status, move buttons, query log. Returns the status line (the scene shows it too).
+// The panel: status, move buttons, query log.
 function renderPlay() {
   const { state, moves, game } = app;
   const status = statusLine(state, moves, game, app.checked);
@@ -271,7 +272,6 @@ function renderPlay() {
   renderMoves(ui.moves, moves, app.checked, play);
   renderLegend();
   renderLog();
-  return status;
 }
 
 // The verdict, the fatal moves (each with "Play it") and the warnings of app.report, and the
@@ -330,20 +330,19 @@ function renderReport() {
       ui.walk.append(list);
     }
   }
-  renderQuery(report);
+  renderQuery();
 }
 
-// The query behind the verdict, as it ran: its two conditions wear the colours of the graph.
-function renderQuery(report) {
-  const run = app.engine.log.findLast((entry) => entry.name === 'Q_FATAL_MOVES');
+// The definition of a fatal move as the query that ran: its two conditions wear the colours of the
+// graph. A level too large for it shows the query over the marks.
+function renderQuery() {
+  const run = app.engine.log.findLast((entry) => entry.name === 'Q_FATAL_PATHS') ?? app.engine.log.findLast((entry) => entry.name === 'Q_FATAL_MOVES');
   if (!run) return; // an unbeatable level has no winnable state to leave
-  const found = report.fatalMoves.length > 0;
-  ui.queryCaption.textContent = `${found ? 'The query that found it' : 'The query that looked for one'}, run in this tab: `
-    + `${plural(run.rows, 'row')} in ${run.ms.toFixed(1)} ms`;
-  const marks = { 'a.winnable = true': 'q-safe', 'b.winnable IS NULL': 'q-doom' };
-  const text = QUERIES.Q_FATAL_MOVES.replace(/\s+/g, ' ').replace(/ (WHERE|RETURN|ORDER BY) /g, '\n$1 '); // broken into lines for this narrow column
-  const parts = text.split(/(a[.]winnable = true|b[.]winnable IS NULL)/);
-  ui.queryText.replaceChildren(...parts.map((part) => (marks[part] ? el('span', part, marks[part]) : part)));
+  ui.queryCaption.textContent = `A path to the goal before the move, none after it. Asked in this tab: ${plural(run.rows, 'row')} in ${run.ms.toFixed(1)} ms`;
+  const text = QUERIES[run.name].replace(/ANY SHORTEST /g, 'ANY SHORTEST\n    '); // broken into lines for this narrow column
+  const parts = text.split(/((?:NOT )?EXISTS \{[^]*?\}\) \}|a[.]winnable = true|b[.]winnable IS NULL)/);
+  const colour = (part) => (/^NOT EXISTS|IS NULL$/.test(part) ? 'q-doom' : /^EXISTS|= true$/.test(part) ? 'q-safe' : null);
+  ui.queryText.replaceChildren(...parts.map((part) => (colour(part) ? el('span', part, colour(part)) : part)));
   ui.query.hidden = false;
 }
 
@@ -471,14 +470,20 @@ async function show(game, { move = null } = {}) {
   app.game = game;
   app.state = state;
   app.moves = moves;
-  const status = renderPlay();
   const view = sceneState(app.scene, {
     state, moves, itemsLeft: itemsLeft(app.items, game), checked: app.checked, trapRooms: app.report?.trapRooms ?? [],
   });
-  app.graph.update(game);
-  renderGraphNote();
-  ui.where.textContent = ui.graphNote.textContent; // for a screen reader: the status only counts moves
-  await app.dungeon.update(view, { animate: true, move, status: status.text });
+  const { text } = statusLine(state, moves, game, app.checked);
+  const settle = () => {
+    renderPlay();
+    app.graph.update(game);
+    renderGraphNote();
+    ui.where.textContent = ui.graphNote.textContent; // for a screen reader: the status only counts moves
+  };
+  // The scene plays a move first; the words and the graph follow when the hero has arrived.
+  if (!move) settle();
+  await app.dungeon.update(view, { animate: true, move, status: text });
+  if (move && app.game === game) settle();
 }
 
 // Runs Engine.check() once per loaded level; the states read after it carry `winnable`.
