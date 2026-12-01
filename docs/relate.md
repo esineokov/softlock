@@ -109,13 +109,14 @@ being opened, and actions whose flags are already set (that use was already made
 MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, b, lost
-MATCH (x)-[:NEEDS]->(k:ItemKind {name: lost})
-WHERE (x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
+MATCH (x)-[d:NEEDS]->(k:ItemKind {name: lost})
+WHERE (d.negated = false OR EXISTS { MATCH (x)-[:CONSUMES]->(k) })
+  AND ((x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
            AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (a)-[:HAS]->(f) } })
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
 RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
 ORDER BY needed_by
 ```
@@ -143,8 +144,16 @@ RETURN CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name, nee
 ORDER BY what, name, needed_by
 ```
 
-If neither query returns a row, the report says "no way back from <room>" for a move between
-rooms, and "after this move the goal can no longer be reached" for any other move.
+If neither query returns a row for a move between rooms, `Q_WAY_BACK` looks for a way back into the room it left:
+
+```cypher
+MATCH (a:State {id: $src})
+MATCH p = ANY SHORTEST (b:State {id: $dst})-[:MOVE]->*(:State {room: a.room})
+RETURN length(p) AS steps ORDER BY steps LIMIT 1
+```
+
+No row: "no way back from <room>". Otherwise, and for any other move without a row: "after this move the goal can no longer be
+reached".
 
 The verdict is `OK` (no trap states), `SOFTLOCK` (the start is winnable, but trap states exist),
 `UNBEATABLE` (the start is not winnable) or `INCOMPLETE` (the state cap was reached; then no
@@ -155,7 +164,7 @@ path to each fatal move, and rooms or items that are never reached.
 
 The page runs the queries above unchanged. `softlock web` writes `web/queries.js` from the same
 Python constants (`MARK_WINNABLE_SEED`, `MARK_WINNABLE_STEP`, `Q_TRAPS`, `Q_FATAL_MOVES`,
-`Q_FATAL_PATHS`, `Q_REASON`, `Q_REASON_CHANGED` and the page's own move and map queries), so the
+`Q_FATAL_PATHS`, `Q_REASON`, `Q_REASON_CHANGED`, `Q_WAY_BACK` and the page's own move and map queries), so the
 Cypher text is not written twice. The same text therefore runs in two Relate builds: the Python package
 (`relate-db`) in the command line, and the WebAssembly build (`@relate/relate-wasm`) in the page.
 

@@ -539,12 +539,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     b = sub.add_parser("build", help="write the Relate store of each level")
-    b.add_argument("path", help="a level file or a folder of *.yaml levels")
+    b.add_argument("path", help="a level file or a folder of levels (*.yaml, Tiled *.tmj)")
     b.add_argument("--stores", default="stores", help="where stores go (default: stores)")
     b.set_defaults(func=cmd_build)
 
     c = sub.add_parser("check", help="check levels for softlocks")
-    c.add_argument("path", help="a level file or a folder of *.yaml levels")
+    c.add_argument("path", help="a level file or a folder of levels (*.yaml, Tiled *.tmj)")
     c.add_argument("--max-states", type=_positive, default=DEFAULT_MAX_STATES,
                    help=f"state limit (default: {DEFAULT_MAX_STATES})")
     c.add_argument("--expect", metavar="FILE", help="YAML file with the expected verdicts")

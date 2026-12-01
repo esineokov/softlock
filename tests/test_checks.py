@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from softlock.model import load_level, parse_level
+from softlock.model import load_level, parse_level, parse_level_text
 from softlock.checks import analyze
 from softlock.report import render, exit_code
 
@@ -232,7 +232,7 @@ def test_reason_fallback_text_depends_on_the_kind_of_move():
     try:
         assert _reason(db, m.src, m.dst, "a", "do") == "after this move the goal can no longer be reached"
         assert _reason(db, m.src, m.dst, "a", "take") == "after this move the goal can no longer be reached"
-        assert _reason(db, m.src, m.dst, "a", "go") == "no way back from a"
+        assert _reason(db, m.src, m.dst, "a", "go") == "after this move the goal can no longer be reached"  # it is still in a
     finally:
         db.close()
 
@@ -354,3 +354,28 @@ def test_fatal_paths_of_an_unbeatable_level_and_of_a_start_at_the_goal():
                 "exits": [{"from": "a", "to": "pit"}]})
     for level in (stuck, done):
         assert _fatal_moves_three_ways(level) == ([], [], [])
+
+
+def _only_reason(exits, inventory="[]"):
+    report = analyze(parse_level_text(
+        f"start: a\ngoal: {{room: g}}\nrooms: {{a: {{}}, b: {{}}, g: {{}}}}\ninventory: {inventory}\nexits: [{exits}]\n", "back"))
+    (move,) = report.fatal_moves
+    return move.label, move.reason
+
+
+LOST = "after this move the goal can no longer be reached"
+
+
+def test_a_way_back_is_not_called_no_way_back():
+    # it costs the key; it costs a coin that nothing else needs; it is free, but sets a flag; there is none
+    assert _only_reason("{from: a, to: b}, {from: b, to: a, requires: key, consumes: key}, {from: a, to: g, requires: key}", "[key]") == ("go a->b", LOST)
+    assert _only_reason("{from: a, to: b}, {from: b, to: a, requires: coin, consumes: coin, sets: wet}, {from: a, to: g, requires: not wet}", "[coin]") == ("go a->b", LOST)
+    assert _only_reason("{from: a, to: b}, {from: b, to: a, sets: wet}, {from: a, to: g, requires: not wet}") == ("go a->b", LOST)
+    assert _only_reason("{from: a, to: b}, {from: a, to: g}") == ("go a->b", "no way back from b")
+
+
+def test_an_exit_that_needs_the_item_gone_does_not_still_need_it():
+    report = analyze(parse_level_text(
+        "start: a\ngoal: {room: g}\nrooms: {a: {}, b: {}, c: {}, g: {}}\ninventory: [key, lamp]\n"
+        "exits: [{from: a, to: b, requires: key, consumes: key, sets: wet}, {from: b, to: a}, {from: a, to: c, requires: not key or lamp}, {from: c, to: g, requires: not wet}]\n", "dry"))
+    assert [f.reason for f in report.fatal_moves] == ["flag 'wet' is now set, but c->g needs it unset"]

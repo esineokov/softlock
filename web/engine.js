@@ -157,7 +157,7 @@ class Engine {
         : `item '${r.name}' is now carried, but ${r.needed_by} needs it absent`);
     }
     if (parts.length > 0) return parts.join('; ');
-    if (kind === 'go') return `no way back from ${dstRoom}`;
+    if (kind === 'go' && this.rows('Q_WAY_BACK', { src, dst }).length === 0) return `no way back from ${dstRoom}`;
     return 'after this move the goal can no longer be reached';
   }
 

@@ -1,0 +1,15 @@
+name: toll
+start: gate
+goal: {room: garden}
+rooms:
+  gate: {}
+  bridge: {}
+  market: {}
+  garden: {}
+inventory: [pass, coin]
+exits:
+  - {from: gate, to: bridge}
+  - {from: bridge, to: gate, requires: pass and coin, consumes: [pass, coin]}
+  - {from: gate, to: market, sets: late}
+  - {from: market, to: gate}
+  - {from: gate, to: garden, requires: pass and coin and not late}

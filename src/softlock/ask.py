@@ -17,10 +17,13 @@ EXAMPLES: tuple[tuple[str, str], ...] = (
      f"{FATAL}\nMATCH p = ANY SHORTEST (:State {{start: true}})-[:MOVE]->*(a)\nRETURN m.label AS fatal_move, p AS way_to_it"),
     ("Where can a stuck player still walk?",
      f"{FATAL}\nMATCH ANY SHORTEST (b)-[:MOVE]->*(t:State)\nRETURN m.label AS fatal_move, count(DISTINCT t.room) AS rooms"),
-    ("What do stuck players still carry, and which exits ask for it?",
-     "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x:Exit)\n"
-     "WHERE t.winnable IS NULL AND n.negated = false AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) }\n"
-     "RETURN k.name AS item, collect(DISTINCT x.id) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"),
+    ("What do stuck players still carry, and what asks for it?",
+     "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x)\n"
+     "WHERE (x:Exit OR x:Action) AND t.winnable IS NULL AND n.negated = false\n"
+     "  AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) }\n"
+     "  AND (x:Exit OR EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (t)-[:HAS]->(f) } })\n"
+     "WITH k.name AS item, x.id AS asker, t ORDER BY asker\n"
+     "RETURN item, collect(DISTINCT asker) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"),
 )
 
 

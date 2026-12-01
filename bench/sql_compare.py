@@ -36,7 +36,7 @@ SCHEMA = """
 CREATE TABLE rooms(name TEXT PRIMARY KEY);
 CREATE TABLE items(id TEXT PRIMARY KEY);
 CREATE TABLE exits(id TEXT PRIMARY KEY, door TEXT);
-CREATE TABLE needs(owner TEXT, type TEXT, name TEXT);  -- type: exit, action or goal
+CREATE TABLE needs(owner TEXT, type TEXT, name TEXT, plain INTEGER);  -- type: exit, action or goal; plain: 0 if named under `not` and not consumed
 CREATE TABLE sets(owner TEXT, flag TEXT);
 CREATE TABLE states(id INTEGER PRIMARY KEY, room TEXT, start INT, goal INT);
 CREATE TABLE state_items(state INT, item TEXT);
@@ -135,7 +135,7 @@ SQL_REASON = """\
 SELECT DISTINCT c.item AS lost, n.owner AS needed_by
 FROM moves m JOIN move_consumed c ON c.move = m.id JOIN needs n ON n.name = c.item
 LEFT JOIN exits x ON x.id = n.owner LEFT JOIN exits via ON via.id = m.ref
-WHERE m.src = :src AND m.dst = :dst AND CASE n.type
+WHERE m.src = :src AND m.dst = :dst AND n.plain AND CASE n.type
  WHEN 'goal' THEN c.item NOT IN (SELECT item FROM state_items WHERE state = m.dst)
  ELSE n.owner <> m.ref
   AND NOT EXISTS (SELECT 1 FROM state_flags WHERE state = m.src AND flag = 'open:' || x.door)
@@ -200,9 +200,10 @@ def build_sqlite(level: Level, graph: StateGraph) -> sqlite3.Connection:
                      for kind in sorted(set(kinds)) for i in range(kinds.count(kind))])
     insert("exits", [(e.id, e.door) for e in level.exits])
     for kind, owners in (("exit", level.exits), ("action", level.actions)):
-        insert("needs", [(x.id, kind, n) for x in owners for n in sorted(x.requires.names() | set(x.consumes))])
+        insert("needs", [(x.id, kind, n, n not in x.requires.negated_names() or n in x.consumes)
+                         for x in owners for n in sorted(x.requires.names() | set(x.consumes))])
         insert("sets", [(x.id, n) for x in owners for n in sorted(set(x.sets))])
-    insert("needs", [("the goal", "goal", n) for n in sorted(level.goal.requires.names())])
+    insert("needs", [("the goal", "goal", n, n not in level.goal.requires.negated_names()) for n in sorted(level.goal.requires.names())])
     insert("states", [(i, s.room, i == graph.start, i in graph.goals) for i, s in enumerate(graph.states)])
     insert("state_items", [(i, n) for i, s in enumerate(graph.states) for n, _ in s.inv])
     insert("state_flags", [(i, f) for i, s in enumerate(graph.states) for f in sorted(s.flags)])

@@ -67,9 +67,10 @@ softlock serve                   # the same check in the browser, http://127.0.0
 
 **Zork I (1980), by the rules in its source code**, public under MIT since 2025. Only the thief can open the
 jewelled egg unharmed. Kill him before he has it, and the game can never be finished; it does not say so.
-SoftLock finds that move, and one more in each of two other parts of the game, in levels written from its rules.
-A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`; what is modelled, what
-is left out and who else describes these traps: [docs/case-zork.md](docs/case-zork.md).
+The rule is in the code; that it loses the game, the shortest way into it and one fix are what SoftLock works out. It
+also reports one such move in each of two other parts of the game. The levels are written from the game's rules.
+A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`; what is modelled, assumed and
+left out, and who else describes these traps: [docs/case-zork.md](docs/case-zork.md).
 
 **Metroid: Other M (2010).** A door could stay locked for good; Nintendo published the unlucky order of moves on a
 [support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921). `other-m-sector-3` is a **reconstruction
@@ -98,12 +99,11 @@ it was **not** run on the other games, where the last column only names the same
 | [Hollow Knight: Silksong](https://store.steampowered.com/news/externalpost/steam_community_announcements/1813041031353886), 14 Oct 2025, Grand Gate | area visited before all switches were on | flags and `sets` |
 | [Animal Well](https://store.steampowered.com/news/externalpost/steam_community_announcements/6890025005350641740), 14 Jun 2024, fallen stalactite | cut off from an item you need | one-way exit and an item (`the-well`) |
 
-It does not replace playtesting or test bots. A hand count of softlock fixes in public Steam
-patch notes (our own sample of a few dozen games, one rater, November 2026) put item, key, door
-and quest-order logic at roughly 13-20% of the fixes; the larger share came from scripts,
-cutscenes and triggers, physics and collision, menus and input, and saving and loading, none of
-which SoftLock sees. In lock-and-key genres the logic share was higher, about a third. The level
-is also written a second time, as YAML, and can drift from the game, unless rooms, exits and their rules are kept
+It does not replace playtesting or test bots. Of 56 softlock fixes found in the public patch notes of five
+metroidvanias, 17 name a gate, an item, an order of steps or a place with no way out (a script may still be behind it),
+13 do not say enough, and 26 name another cause, such as physics, input or loading, which SoftLock does not see. All
+56, with links and how they were rated: [docs/patch-notes.md](docs/patch-notes.md).
+The level is also written a second time, as YAML, and can drift from the game, unless rooms, exits and their rules are kept
 as objects of its Tiled map, which is read as it is ([how](docs/level-format.md#a-level-drawn-in-tiled)).
 
 ## How it uses Relate
@@ -131,19 +131,18 @@ Python expands the level into states and moves and draws no conclusions; every c
 Cypher query. The verdict uses the same definition over marks, which is faster on big graphs: Cypher
 marks every state that can still reach the goal (`winnable`), one step back at a time.
 Ask the stored graph yourself (without a question, `softlock query LEVEL` prints four to try). The egg in hand, the thief
-dead: how much of the level is still open to a player who has already lost?
+dead: how much of the level is still open to a player who has already lost? All 16 of its rooms:
 
 ```
-$ softlock query stores/levels-broken/zork-1-egg "MATCH (t:State)-[:HOLDS]->(:ItemKind {name: 'egg'}) WHERE t.winnable IS NULL MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(t) RETURN count(DISTINCT t.room) AS rooms, min(length(p)) AS moves"
+$ softlock query stores/levels-broken/zork-1-egg "MATCH (t:State)-[:HOLDS]->(:ItemKind {name: 'egg'}) WHERE t.winnable IS NULL MATCH (t)-[:IN]->(r:Room) RETURN count(DISTINCT t) AS lost_situations, count(DISTINCT r) AS rooms"
+lost_situations: 16
 rooms: 16
-moves: 18
 
 1 row
 ```
 
-The reason joins the two graphs, situation to item to door: which spent item or changed flag is still needed by a
-door that a winning path uses. All queries, the graph schema, and how to re-run a verdict with the Relate
-CLI or Python without SoftLock: [docs/relate.md](docs/relate.md).
+The reason joins the two graphs: which spent item or changed flag is still needed by a door that a winning path uses.
+All queries, the schema, and how to re-run a verdict without SoftLock: [docs/relate.md](docs/relate.md).
 
 Relate features used, and where to see them:
 
@@ -162,7 +161,7 @@ dependencies from PyPI does).
 pip install -e ".[dev]"          # after the first three commands of "Try it"
 softlock check levels --verify-store
 softlock build levels
-pytest -q
+pytest -q                       # about 5 minutes
 ```
 
 To opt out of any Relate usage metrics, set `DO_NOT_TRACK=1` and `RELATE_TELEMETRY=0` (the CI
@@ -181,7 +180,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 | [`softlock explain LEVEL`](docs/commands.md#walkthroughs-and-explanations) | The report of `check` plus every trap state. |
 | [`softlock picture LEVEL -o FILE.html`](docs/commands.md#picture-of-the-graphs) | Room map and state graph in one HTML file. |
 | [`softlock bisect LEVEL`](docs/commands.md#which-commit-broke-the-level) | The commit that broke a level tracked by git (a hint to confirm). |
-| [`softlock suggest LEVEL`](docs/commands.md#single-edit-suggestions) | Single edits after which no softlock is reported, each re-checked. |
+| [`softlock suggest LEVEL`](docs/commands.md#single-edit-suggestions) | Single edits after which no softlock is reported, each re-checked; often there is none. |
 | [`softlock query LEVEL`](docs/commands.md#ask-the-graph) | One Cypher question to the graph of a level or to a committed store. |
 | [Relate MCP, read-only](docs/commands.md#ask-an-agent-mcp) | An agent queries a committed store; example in `examples/mcp.json`. |
 | [GitHub Actions](docs/commands.md#checking-every-change) | A level edit that introduces a softlock fails the build; usable as an action from another repository. |

@@ -357,10 +357,11 @@ Single edits that remove every softlock:
 `softlock query LEVEL "<Cypher>"` asks the graph of a level one question. A level file is expanded into a fresh graph in memory;
 the folder of a committed store is opened read-only. Without a question it prints four to try. A path is printed as its moves.
 
-What do stuck players still carry, and which exits, not opened yet, ask for it? The question crosses both graphs: situation, item, exit.
+What do stuck players still carry, and which exits not opened yet and actions with a flag still to set ask for it? The question crosses both graphs:
+situation, item, exit. (A level file is asked in memory, so a query that writes changes nothing on disk.)
 
 ```
-$ softlock query stores/levels-broken/the-manor "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x:Exit) WHERE t.winnable IS NULL AND n.negated = false AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) } RETURN k.name AS item, collect(DISTINCT x.id) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"
+$ softlock query stores/levels-broken/the-manor "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x) WHERE (x:Exit OR x:Action) AND t.winnable IS NULL AND n.negated = false AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) } AND (x:Exit OR EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (t)-[:HAS]->(f) } }) WITH k.name AS item, x.id AS asker, t ORDER BY asker RETURN item, collect(DISTINCT asker) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"
 item: key
 asked_for_by: hall->study, library->gallery
 trap_states: 5

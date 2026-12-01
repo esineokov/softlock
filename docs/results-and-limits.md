@@ -33,8 +33,8 @@ Read this with its limits:
   or `INCOMPLETE` levels. It is a static page and must be served over http (`softlock serve`, or
   any static server). Opened from disk (`file://`), it only shows
   `This page must be served over http. Run: softlock serve` (checked in Chrome and Edge).
-- Unlike the command line (`MAX_EXPLAINED`), the page explains every fatal move, with two or
-  three queries each, and has no cap, so a heavily broken level near the 2,000-state limit could
+- Unlike the command line (`MAX_EXPLAINED`), the page explains every fatal move, with two to
+  four queries each, and has no cap, so a heavily broken level near the 2,000-state limit could
   make the tab unresponsive during `Check level`; a move of the shipped levels is fatal in at most
   11 situations.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,

@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
 PAGES = [README, *sorted((ROOT / "docs").glob("*.md"))]
 QUERIES = (store.MARK_WINNABLE_SEED, store.MARK_WINNABLE_STEP, checks.Q_TRAPS, checks.Q_FATAL_MOVES,
-           checks.Q_FATAL_PATHS, checks.Q_REASON, checks.Q_REASON_CHANGED)
+           checks.Q_FATAL_PATHS, checks.Q_REASON, checks.Q_REASON_CHANGED, checks.Q_WAY_BACK)
 
 
 def _text(page: pathlib.Path) -> str:
@@ -117,6 +117,17 @@ def test_the_model_picture_shows_the_labels_and_relationships_of_a_store(tmp_pat
         db.close()
     assert drawn == stored
     assert set(re.findall(r'data-node="([^"]+)"', svg)) == labels
+
+
+def test_the_patch_note_count_is_the_count_of_its_table():
+    notes = _text(ROOT / "docs" / "patch-notes.md")
+    rows = [r.strip("| ").split(" | ") for r in notes.splitlines() if r.startswith("| ") and "](http" in r]
+    count = {v: sum(r[3].split(" ")[0] == v for r in rows) for v in ("yes", "unclear", "no")}
+    assert sum(count.values()) == len(rows) and f"Here are {len(rows)} fixes" in notes
+    assert f"| **{len(rows)}** | **{count['yes']}** | **{count['unclear']}** | **{count['no']}** |" in notes
+    readme = " ".join(_text(README).split())
+    assert (f"Of {len(rows)} softlock fixes found in the public patch notes of five metroidvanias, {count['yes']} name a gate, an item, an order of steps "
+            f"or a place with no way out (a script may still be behind it), {count['unclear']} do not say enough, and {count['no']} name another cause") in readme
 
 
 def test_files_of_the_feature_list_exist():

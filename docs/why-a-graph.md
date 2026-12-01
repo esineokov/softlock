@@ -37,7 +37,7 @@ and a loop; a view in SQLite, 3 lines), which rows 4 to 6 use.
 | shortest walkthrough | 2, 157 | 10, 633 | 1.3 | 29 | Cypher clearly shorter |
 | every way into a trap, at most 6 moves | 3, 199 | 6, 345 | 3.7 | 1.4 | Cypher clearly shorter |
 | wrong turns off a shortest win | 7, 449 | 9, 634 | 5.3 | 63 | Cypher shorter |
-| why: spent item still needed | 12, 754 | 13, 784 | 20 | 4.7 | draw: a fixed number of hops |
+| why: spent item still needed | 13, 822 | 13, 796 | 20 | 4.7 | draw: a fixed number of hops |
 | rooms and items never reached | 3, 256 | 2, 172 | 2.8 | 0.2 | SQL simpler (there are none in these levels) |
 
 Speed is not the reason. SQLite is faster in four rows and loads the data in 7 ms instead of 185 ms

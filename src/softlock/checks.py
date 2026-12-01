@@ -43,19 +43,21 @@ RETURN a.id AS src, b.id AS dst, m.label AS label ORDER BY src, label"""
 # What else needed the spent item and is used on a winning path: joins the state graph
 # with the level graph. A needer is an exit or action that a winning path uses, or the goal.
 # Skipped: the move itself, a door already open in the source state, the other side of the
-# door being opened, and an action whose flags are all already set (that use was made). The
-# goal is named only when no copy of the item is left after the move.
+# door being opened, an action whose flags are all already set (that use was made), and a needer
+# that names the item under `not` and does not consume it. The goal is named only when no copy of
+# the item is left.
 Q_REASON = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, b, lost
-MATCH (x)-[:NEEDS]->(k:ItemKind {name: lost})
-WHERE (x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
+MATCH (x)-[d:NEEDS]->(k:ItemKind {name: lost})
+WHERE (d.negated = false OR EXISTS { MATCH (x)-[:CONSUMES]->(k) })
+  AND ((x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
   AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
            AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (a)-[:HAS]->(f) } })
-  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
+  AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
 RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
 ORDER BY needed_by"""
 
@@ -80,6 +82,14 @@ WITH n, CASE WHEN x:Goal THEN 'the goal' ELSE coalesce(x.passage, x.id) END AS n
      min(CASE WHEN x:Goal THEN 'the goal' ELSE x.id END) AS needed_by
 RETURN CASE WHEN n:Flag THEN 'flag' ELSE 'item' END AS what, n.name AS name, needed_by
 ORDER BY what, name, needed_by"""
+
+# Asked when neither of the two above gave a row for a move between rooms: is there a way back into the
+# room it left? The room stands in the pattern, not in a WHERE, which would build a path to every state
+# (24 s instead of 0.8 s for 60 moves of a 2,045-state level).
+Q_WAY_BACK = """\
+MATCH (a:State {id: $src})
+MATCH p = ANY SHORTEST (b:State {id: $dst})-[:MOVE]->*(:State {room: a.room})
+RETURN length(p) AS steps ORDER BY steps LIMIT 1"""
 
 Q_DEAD_ROOMS = "MATCH (r:Room) WHERE NOT EXISTS { MATCH (:State)-[:IN]->(r) } RETURN r.name AS name ORDER BY name"
 
@@ -163,7 +173,7 @@ def _reason(db: relate.Connection, src: int, dst: int, dst_room: str, kind: str)
             parts.append(f"item '{r['name']}' is now carried, but {r['needed_by']} needs it absent")
     if parts:
         return "; ".join(parts)
-    if kind == "go":
+    if kind == "go" and not _rows(db, Q_WAY_BACK, src=src, dst=dst):
         return f"no way back from {dst_room}"
     return "after this move the goal can no longer be reached"
 

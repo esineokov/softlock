@@ -77,6 +77,13 @@ def test_browser_engine_agrees_when_the_start_is_the_goal(tmp_path):
     assert got["walkthrough"] == []
 
 
+def test_browser_engine_agrees_when_there_is_a_way_back(tmp_path):
+    got, r = _parity_of(tmp_path, "toll")
+    reasons = {f.label: f.reason for f in r.fatal_moves}
+    assert reasons["go gate->bridge"] == "after this move the goal can no longer be reached"
+    _assert_agrees(got, r)
+
+
 def _generated_cases():
     from softlock.web import pick_generated
     picked = [(lv, analyze(lv)) for lv in pick_generated()]
