@@ -15,7 +15,10 @@ runs:
         python-version: "3.12"
     - name: Install SoftLock
       shell: bash
-      run: python -m venv "$RUNNER_TEMP/softlock" && "$RUNNER_TEMP/softlock/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
+      run: |
+        python -m venv "$RUNNER_TEMP/softlock"
+        BIN="$RUNNER_TEMP/softlock/$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)"
+        "$BIN/python" -m pip install --quiet "$GITHUB_ACTION_PATH"
     - name: Check the levels
       shell: bash
       env:
@@ -24,8 +27,9 @@ runs:
         DO_NOT_TRACK: "1"
         RELATE_TELEMETRY: "0"
       run: |
+        BIN="$RUNNER_TEMP/softlock/$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)"
         if [ -n "$EXPECT" ]; then
-          "$RUNNER_TEMP/softlock/bin/softlock" check "$LEVELS" --expect "$EXPECT"
+          "$BIN/softlock" check "$LEVELS" --expect "$EXPECT"
         else
-          "$RUNNER_TEMP/softlock/bin/softlock" check "$LEVELS"
+          "$BIN/softlock" check "$LEVELS"
         fi

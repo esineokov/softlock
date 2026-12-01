@@ -147,7 +147,7 @@ a mark (or the arrow keys and Enter) takes the game there along a shortest path.
 one corridor is drawn for each of the level's passages; this drawing step finds nothing out
 about the level. You play with the mouse or the keyboard (click a lit passage, an item or the
 lever on the map, or a move in the list; `Undo`, `Restart`; pick a level and its version "with
-the trap" or "fixed"). Nothing is shown about traps until you press `Check level`: then the verdict
+the trap" or "fixed"). Nothing is shown about traps until you press `Check level` (or `Ask`): then the verdict
 appears with the query that found it, and the graph lights up from the goal backwards: circles for
 states that can still win, red diamonds for traps, a thick red line for a fatal move. On the map, rooms
 that are always a trap fill with red mist, a warning sign marks a fatal move, and walking into a trap
@@ -157,10 +157,11 @@ the trap). `Show walkthrough` gives a way to win.
 (15 with a softlock and 15 without); a generated level has a single version. The 30 levels come from the
 same seeded generator as the benchmark and are chosen at export time by Python, but the page learns
 nothing from that choice: whether a level has a trap is found in the browser by Relate when you press
-`Check level`. `Ask the graph your own question`, under the graph, runs any reading Cypher query in the same
-tab (four examples; a query with `CREATE`, `SET`, `DELETE` and the like is refused). Its lines for "there is
-a path to the goal" and "there is none" wear the colours of the graph. The rows stand in a table; a path or the states in the answer
-are lit on the graph. The list "Queries run by Relate in this tab" shows every Cypher query that
+`Check level`. `Ask the graph your own question`, under the graph, runs a Cypher query typed there (four examples).
+It is asked of a copy of the level's graph in a worker, so it can neither stop the page nor change what the page shows; after
+10 s without an answer it is stopped, and a query with `CREATE`, `SET`, `DELETE` and the like is refused. Its lines for "there is
+a path to the goal" and "there is none" wear the colours of the graph. The rows stand in a table; the paths and the
+situations in the answer are lit on the graph. The list "Queries run by Relate in this tab" shows every Cypher query that
 produced what is on screen, with its text. The screenshot near the top of the [README](../README.md) shows
 the page after `Play it` on `one-key-two-doors`.
 
@@ -247,7 +248,8 @@ the light one.
   class and moves. Hover over a state for the same facts, or select it (click, tap, or Tab and Enter)
   to go to its row; the number in the row leads back to the state.
 
-The graph of every level in this repository fits a window about 1280 px wide; on a narrower screen a
+The graphs of the four small levels fit a window about 1280 px wide (those of Zork I are wider, and `zork-1-dam` is
+over the limit below); on a narrower screen a
 picture shrinks until its text is 9 px and then scrolls in its box. The verdict and the classes come
 from the same queries as `softlock check` (`Q_TRAPS`, `Q_FATAL_MOVES`); the drawing only does the
 layout. Above 400 states the state graph and the table are left out and the file says
@@ -355,12 +357,12 @@ Single edits that remove every softlock:
 `softlock query LEVEL "<Cypher>"` asks the graph of a level one question. A level file is expanded into a fresh graph in memory;
 the folder of a committed store is opened read-only. Without a question it prints four to try. A path is printed as its moves.
 
-What do stuck players still carry, and what would it open? The question crosses both graphs: situation, item, exit.
+What do stuck players still carry, and which exits, not opened yet, ask for it? The question crosses both graphs: situation, item, exit.
 
 ```
-$ softlock query stores/levels-broken/the-manor "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[:NEEDS]-(x:Exit) WHERE t.winnable IS NULL RETURN k.name AS item, collect(DISTINCT x.id) AS opens, count(DISTINCT t) AS trap_states ORDER BY item"
+$ softlock query stores/levels-broken/the-manor "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x:Exit) WHERE t.winnable IS NULL AND n.negated = false AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) } RETURN k.name AS item, collect(DISTINCT x.id) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"
 item: key
-opens: hall->study, hall->cellar, library->gallery
+asked_for_by: hall->study, library->gallery
 trap_states: 5
 
 1 row
@@ -396,6 +398,5 @@ never been run.
 
 The first version of the workflow (without those two steps) was run there too (Python 3.12, 24 November 2026):
 `main` passes, including opening the committed stores that were built on Windows, and the
-`demo/trap` branch, which moves the only key of `one-key-two-doors` behind a door that eats
-it, fails at `Check levels` with the softlock report shown at the top of the README. The same
+`demo/trap` branch, which takes the second key out of `one-key-two-doors`, fails at `Check levels` with the softlock report shown at the top of the README. The same
 commands also pass locally on Windows 11.

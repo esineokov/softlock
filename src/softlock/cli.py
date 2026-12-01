@@ -20,7 +20,7 @@ import yaml
 
 from softlock.ask import EXAMPLES, answer
 from softlock.bench import render_results, run_bench, summarize
-from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, shortest_walkthrough
+from softlock.checks import Q_LEVEL, Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, shortest_walkthrough
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.history import HistoryError, bisect
 from softlock.model import MAP_SUFFIX, Level, LevelError, load_level
@@ -43,7 +43,7 @@ def collect_levels(path: str | os.PathLike) -> list[Path]:
     if p.is_file():
         return [p]
     if p.is_dir():
-        found = sorted(x for x in p.iterdir() if x.suffix in (".yaml", MAP_SUFFIX) and x.is_file() and x.name != EXPECT_FILE)
+        found = sorted(x for x in p.iterdir() if x.suffix.lower() in (".yaml", MAP_SUFFIX) and x.is_file() and x.name != EXPECT_FILE)
         if not found:
             raise LevelError(f"{p}: no level files (*.yaml, *.tmj) found")
         return found
@@ -462,20 +462,23 @@ def cmd_query(args: argparse.Namespace) -> int:
     try:
         if (path / "manifest.json").is_file():
             db = open_store(path)
+            complete = db.execute(Q_LEVEL).single()["complete"]
             print(f"asking the store {path} (read-only)", file=sys.stderr)
         else:
             level = load_level(path)
             graph = expand(level)
             db = build_store(level, graph)
-            size = f"{len(graph.states)} states" if graph.complete else "INCOMPLETE: the state limit was reached"
-            print(f"asking a fresh graph of {level.name} in memory ({size})", file=sys.stderr)
+            complete = graph.complete
+            print(f"asking a fresh graph of {level.name} in memory ({len(graph.states)} states)", file=sys.stderr)
+        if not complete:
+            print("INCOMPLETE: the state limit was reached; nothing in the answer is guaranteed", file=sys.stderr)
     except LevelError as e:
         return _error(e)
     try:
         print(answer(db, args.cypher))
     finally:
         db.close()
-    return 0
+    return 0 if complete else 2
 
 
 def _port(value: str) -> int:

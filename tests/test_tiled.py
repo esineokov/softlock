@@ -24,6 +24,7 @@ def _edit(**changes):
     doc = copy.deepcopy(DOC)
     for o in doc["layers"][0]["objects"]:
         o.update(changes.get(f"o{o['id']}", {}))
+    doc["tilesets"] = changes.get("tilesets", [])
     return doc
 
 
@@ -49,7 +50,8 @@ def test_a_folder_may_hold_both_kinds_of_files(tmp_path):
     (tmp_path / "a.tmj").write_bytes(MAP.read_bytes())
     (tmp_path / "expected.yaml").write_text("{}", encoding="utf-8")
     (tmp_path / "picture.tmx").write_text("", encoding="utf-8")
-    assert [p.name for p in collect_levels(tmp_path)] == ["a.tmj", "b.yaml"]
+    (tmp_path / "C.YAML").write_text("start: a\ngoal: {room: a}\nrooms: {a: {}}\n", encoding="utf-8")
+    assert sorted(p.name for p in collect_levels(tmp_path)) == ["C.YAML", "a.tmj", "b.yaml"]
 
 
 def test_layers_may_be_nested_and_shifted():
@@ -75,6 +77,17 @@ def test_tiled_1_9_wrote_class_and_a_tile_object_stands_on_its_bottom_edge():
     assert _same_level(_load(_edit(o6={"gid": 1, "x": 176, "y": 192, "width": 32, "height": 32})), load_level(MAP))
 
 
+@pytest.mark.parametrize("align,x,y", [("unspecified", 176, 128), ("topleft", 176, 96), ("bottomright", 208, 128), ("center", 192, 112), ("top", 192, 96)])
+def test_a_tile_object_is_where_its_tileset_says(align, x, y):
+    # a small room around the spot where the tile is drawn, (176..208, 96..128): any other reading of the alignment is outside it
+    doc = _edit(o1={"x": 186, "y": 106, "width": 12, "height": 12}, o6={"gid": 0x80000001, "x": x, "y": y, "width": 32, "height": 32},
+                o4={"x": 190, "y": 110}, o7={"x": 190, "y": 110, "polyline": [{"x": 0, "y": 0}, {"x": 200, "y": 0}]},
+                o8={"x": 400, "y": 110, "polyline": [{"x": 0, "y": 0}, {"x": -208, "y": 0}]},
+                o9={"x": 190, "y": 110, "polyline": [{"x": 0, "y": 0}, {"x": 200, "y": 240}]},
+                tilesets=[{"firstgid": 1, "objectalignment": align}])
+    assert _same_level(_load(doc), load_level(MAP))
+
+
 def test_other_objects_and_properties_of_a_map():
     doc = _edit(o6={"properties": [{"name": "count", "type": "int", "value": 2}]})
     doc["layers"][0]["objects"] += [{"id": 20, "type": "enemy", "name": "rat", "x": 0, "y": 0, "properties": [{"name": "hp", "value": 3}]},
@@ -98,6 +111,15 @@ def test_other_objects_and_properties_of_a_map():
     (_edit(o7={"polyline": [{"x": 0, "y": 0}, {"x": 4, "y": 4}]}), "starts and ends in kitchen"),
     (_edit(o7={"properties": [{"name": "require", "value": "key"}]}), "unknown property 'require' \\(known: consumes, door, one_way, requires, sets\\)"),
     (_edit(o6={"properties": [{"name": "count", "value": 0}]}), "count must be a whole number"),
+    (_edit(o6={"properties": [{"name": "count", "value": "2"}]}), "count must be a property of type int, got '2'"),
+    (_edit(o6={"properties": [{"name": "count", "value": True}]}), "count must be a property of type int"),
+    (_edit(o7={"properties": [{"name": "one_way", "value": "true"}]}), "one_way must be a property of type bool, got 'true'"),
+    (_edit(o7={"properties": [{"name": "one_way", "value": 1}]}), "one_way must be a property of type bool, got 1"),
+    (_edit(o7={"properties": [{"name": "sets", "value": True}]}), "sets must be a property of type string, got True"),
+    (_edit(o7={"template": "drop.tj"}), "object 7: made from the template 'drop.tj'; detach it"),
+    (_edit(o6={"gid": 8, "type": "", "width": 32, "height": 32}, tilesets=[{"firstgid": 1, "tiles": []}, {"firstgid": 5, "tiles": [{"id": 3, "type": "item"}]}]),
+     "object 6: its class is only on the tile"),
+    (_edit(o6={"gid": 1, "width": 32, "height": 32}, tilesets=[{"firstgid": 1, "objectalignment": "odd"}]), "unknown objectalignment 'odd'"),
     (_edit(o4={"type": "goal"}), "more than one goal"),
     (_edit(o4={"type": ""}), "missing 'start'"),
     (_edit(o7={"properties": [{"name": "requires", "value": "kee"}]}), "unknown name 'kee'"),

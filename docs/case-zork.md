@@ -11,7 +11,7 @@ move in each; two of the three are known from hint books and walkthroughs:
 | Level | Fatal move found | Why, as printed | Where it is written elsewhere |
 |---|---|---|---|
 | `zork-1-egg`, 188 states | `kill_the_thief` before he has the egg | flag `thief_dead` is now set, but `give_the_egg_to_the_thief` needs it unset | Infocom's own [InvisiClues](https://dfabulich.github.io/infocom-hints-html/zork-i-the-great-underground-empire.html): only the thief can open the egg; Jason Dyer, [The Death of a Thief](https://bluerenga.blog/2018/07/18/zork-i-the-death-of-a-thief/): after that "you will not be able to win the game" |
-| `zork-1-dam`, 684 states | `wait_while_the_water_rises` without both tools | flag `room_full_of_water` is now set, but `dam_lobby->maintenance_room` needs it unset | nowhere we found; the code: [1actions.zil, line 1343](https://github.com/historicalsource/zork1/blob/97b7b3d68c075dd9af7da499c3e9690ada3471fd/1actions.zil#L1343) |
+| `zork-1-dam`, 684 states | `wait_while_the_water_rises` before both tools are out and the yellow button is pressed | flag `room_full_of_water` is now set, but `dam_lobby->maintenance_room` needs it unset | nowhere we found; the code: [1actions.zil, line 1343](https://github.com/historicalsource/zork1/blob/97b7b3d68c075dd9af7da499c3e9690ada3471fd/1actions.zil#L1343) |
 | `zork-1-hades`, 322 states | `light_the_candles_with_the_torch` | candles is spent, but `light_the_candles_with_a_match` still needs it | a [walkthrough](https://www.gameboomers.com/wtcheats/pcZz/Zork1.htm) that warns not to use the torch |
 
 The egg is the one to look at. Inside it is a golden canary, one of the treasures needed for 350 points, and

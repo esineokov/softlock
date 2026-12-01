@@ -552,11 +552,21 @@ async function main() {
       && (await text('#ask-out')).includes('past_red_door') && (await marks('.answer')).length === 1, 'a question of one\'s own is answered');
     check(await ev(`document.querySelector('#ask-pick').selectedOptions[0].textContent`) === 'a question of your own', 'the list says that the question is one\'s own');
     check((await askFor('MATCH (s:State')).startsWith('Relate says:') && (await marks('.answer')).length === 0, 'a mistake is told, not shown as an error of the page');
-    check((await askFor('MATCH (s:State) SET s.goal = true')).includes('SET is not allowed'), 'the box only asks');
+    check((await askFor('MATCH (s:State) SET s.goal = true')) === 'This box only asks: SET is not allowed.', 'the box only asks');
     check(await text('#error') === '' && (await marks('')).length === 35, 'and the graph is as it was');
     await example(1);
     await press('#ask-run');
-    check(await count('#graph .g-link.answer') === 7 && (await text('#ask-out')).includes('Battle space pirates \u2192 Go from ice beam room'), 'a way is shown as a way: 7 moves');
+    check(await count('#graph .g-link.answer') === 6 && (await text('#ask-out')).includes('Battle space pirates \u2192 Go from ice beam room'), 'a way is shown as a way: 6 moves');
+    check((await askFor('MATCH (s:State) WHERE s.winnable IS NULL RETURN collect(s) AS states')).startsWith('1 row') && (await text('#ask-out')).includes('15 situations')
+      && (await marks('.answer')).length === 15, 'a column may be called states');
+    check((await askFor("MATCH p = (a:State)-[m:MOVE]->(b:State) WHERE m.kind = 'do' RETURN p")).includes('row') && await count('#graph .g-link.answer') > 1, 'every path of an answer is lit');
+    check((await text('#log-lines')).includes('your question'), 'a typed question stands in the list of queries');
+    // a question without an end is stopped, and the next one is answered
+    await ev(`document.querySelector('#ask').dataset.seconds = '1'`);
+    check((await askFor('MATCH (a:State)-[:MOVE*]->(b:State), (c:State)-[:MOVE*]->(d:State) RETURN count(*) AS n')).startsWith('No answer in 1 s'), `a slow question is stopped (got '${await text('#ask-say')}')`);
+    await ev(`document.querySelector('#ask').dataset.seconds = '10'`);
+    check((await askFor('MATCH (s:State) RETURN count(s) AS n')).startsWith('1 row') && (await text('#ask-out')).includes('35'), 'and the page goes on');
+    check((await askFor('INSERT (:State {id: 99})')).includes('INSERT is not allowed') && (await marks('')).length === 35, 'INSERT is refused');
     // check 7: the manor
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);

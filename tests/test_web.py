@@ -140,6 +140,16 @@ def test_site_layout_and_index(tmp_path):
     assert raw == json.dumps(index, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode() + b"\n"
 
 
+def test_the_site_takes_maps_of_tiled_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "pick_generated", list)
+    for folder in ("fixed", "broken"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "fixed" / "one-key-two-doors.YAML").write_bytes((ROOT / "levels" / "one-key-two-doors.yaml").read_bytes())
+    (tmp_path / "broken" / "one-key-two-doors.tmj").write_bytes((ROOT / "levels-extra" / "one-key-two-doors.tmj").read_bytes())
+    entry, = json.loads(render_site(tmp_path / "fixed", tmp_path / "broken")["data/index.json"])["levels"]
+    assert entry["states"] == {"fixed": 10, "broken": 5} and entry["broken"] == "data/levels-broken/one-key-two-doors.json"
+
+
 def test_index_carries_the_level_texts():
     index = json.loads(render_site(ROOT / "levels", ROOT / "levels-broken")["data/index.json"])
     assert index["format"] == 1

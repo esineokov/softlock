@@ -37,6 +37,42 @@ def test_a_store_is_opened_read_only(capsys):
     assert before == {p.name: p.read_bytes() for p in (ROOT / STORE).rglob("*") if p.is_file()}
 
 
+def test_an_incomplete_graph_says_so(tmp_path, capsys, monkeypatch):
+    level = load_level(ROOT / BROKEN)
+    build_store(level, expand(level, 3), tmp_path / "cut", 3).close()
+    assert main(["query", str(tmp_path / "cut"), "MATCH (s:State) RETURN count(s) AS n"]) == 2
+    got = capsys.readouterr()
+    assert got.out == "n: 3\n1 row\n" and "INCOMPLETE" in got.err
+
+
+@pytest.mark.parametrize("path", sorted(p.as_posix() for p in (ROOT / "levels-broken").glob("*.yaml") if p.stem != "expected"))
+def test_every_way_of_the_example_leads_to_its_move(path):
+    level = load_level(path)
+    db = build_store(level, expand(level))
+    try:
+        rows = db.execute(EXAMPLES[1][1].replace("RETURN m.label AS fatal_move", "RETURN a.id AS src, m.label AS fatal_move")).fetchall()
+    finally:
+        db.close()
+    report = analyze(level)
+    assert {(r["src"], r["fatal_move"]) for r in rows} == {(f.src, f.label) for f in report.fatal_moves}
+    for r in rows:
+        assert r["way_to_it"].nodes[-1].properties["id"] == r["src"]
+
+
+def test_an_item_that_closes_an_exit_or_opened_it_is_not_asked_for(capsys):
+    level = parse_level_text("start: a\ngoal: {room: g, requires: lamp}\nrooms: {a: {items: [idol, lamp]}, g: {}}\nexits: [{from: a, to: g, requires: not idol}]\n", "idol")
+    db = build_store(level, expand(level))
+    try:
+        assert answer(db, EXAMPLES[3][1]) == "0 rows"
+    finally:
+        db.close()
+    manor = _db("levels-broken/the-manor.yaml")
+    try:
+        assert answer(manor, EXAMPLES[3][1]).splitlines()[:2] == ["item: key", "asked_for_by: hall->study, library->gallery"]
+    finally:
+        manor.close()
+
+
 def test_values_are_written_in_words(capsys):
     assert main(["query", str(ROOT / BROKEN), "MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(t:State {id: 2}) "
                  "MATCH (t)-[r:IN]->(room) RETURN p AS way, room, r, [1, 'a', null] AS list, [] AS none, true AS yes, 1.5 AS half"]) == 0

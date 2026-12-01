@@ -16,7 +16,7 @@ from softlock.checks import (
 )
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.gen import generate
-from softlock.model import Level, LevelError, load_level
+from softlock.model import MAP_SUFFIX, Level, LevelError, load_level
 from softlock.picture import Q_PIC_EXITS, Q_PIC_GOAL, Q_PIC_INVENTORY, Q_PIC_ROOMS, room_layout
 from softlock.store import MARK_WINNABLE_SEED, MARK_WINNABLE_STEP, build_store
 
@@ -192,9 +192,9 @@ def render_queries_js() -> str:
 def _level_files(folder: Path) -> list[Path]:
     if not folder.is_dir():
         raise LevelError(f"{folder}: no such folder")
-    found = sorted(p for p in folder.glob("*.yaml") if p.is_file() and p.name != EXPECT_FILE)
+    found = sorted(p for p in folder.iterdir() if p.suffix.lower() in (".yaml", MAP_SUFFIX) and p.is_file() and p.name != EXPECT_FILE)
     if not found:
-        raise LevelError(f"{folder}: no level files (*.yaml) found")
+        raise LevelError(f"{folder}: no level files (*.yaml, *.tmj) found")
     return found
 
 

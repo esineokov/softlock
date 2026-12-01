@@ -52,8 +52,8 @@ Read this with its limits:
 - The number of states grows quickly with items and flags. The default cap is 20000 states
   (`--max-states` changes it); past the cap the verdict is `INCOMPLETE`, exit code 2, and no
   claim about softlocks is made. A level with exactly 20000 states (four item stacks in one
-  room) was checked end to end in about 8 s; a softlocked 18954-state level with 6561 fatal
-  moves in about 36 s.
+  room) is checked end to end in 23 s (1 December; 13 s without the links from situations to items, flags and
+  doors, which came that day). A softlocked 18954-state level with 6561 fatal moves took about 36 s before them.
 - Winnable marking runs one query per move of distance from the goal, so very deep graphs are
   slow to build: a one-way corridor of 2000 rooms took 5.8 s to mark (0.18 s with the old
   single query, which fails on wide graphs instead).

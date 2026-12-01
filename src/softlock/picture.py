@@ -701,7 +701,7 @@ def _findings(r: Report) -> str:
         out += f"<p>Shortest walkthrough ({plural(len(r.walkthrough), 'move')}): {walk}</p>"
     out += "".join(f'<p class="muted">{_esc(w)}</p>' for w in warning_lines(r))
     if r.verdict == "SOFTLOCK" and r.explained < len(r.fatal_moves):
-        out += (f'<p class="muted">Note: {r.explained} of {len(r.fatal_moves)} situations with a fatal move were explained '
+        out += (f'<p class="muted">Note: {r.explained} of {len(r.fatal_moves)} fatal moves, counted in every situation, were explained '
                 f"(limit {checks.MAX_EXPLAINED}); the verdict and the list of fatal moves are complete.</p>")
     return out
 

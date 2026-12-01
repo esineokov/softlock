@@ -3,6 +3,7 @@
 // calls queries and turns their rows into sentences, in the same order as Python's
 // softlock.checks.run_checks. No DOM access, so it also runs under Node.
 import { QUERIES } from './queries.js';
+import { skeleton } from './questions.js';
 
 const FORMAT = 1;
 const BATCH = 2000;
@@ -215,15 +216,15 @@ class Engine {
     return { states: this.rows('Q_WEB_GRAPH_STATES'), moves: this.rows('Q_WEB_GRAPH_MOVES') };
   }
 
-  // A question typed on the page, run as it is on the loaded graph. Only questions: a statement that
-  // would change the graph is refused, because the page goes on working with it.
+  // A question typed on the page, run as it is on the loaded graph. A statement that would change the
+  // graph is refused. The page asks a copy (ask-worker.js), so what slips through changes only that.
   ask(text) {
     if (this.#db === null) throw new Error('no level loaded');
+    const refuse = (why) => Object.assign(new Error(why), { ours: true });
     const query = text.trim();
-    if (query === '') throw new Error('type a question first');
-    const bare = query.replace(/'[^']*'|"[^"]*"|`[^`]*`/g, "''");
-    const change = /\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP|LOAD|CALL|FOREACH|ALTER)\b/i.exec(bare);
-    if (change) throw new Error(`this box only asks: ${change[1].toUpperCase()} is not allowed`);
+    if (skeleton(query).trim() === '') throw refuse('Type a question first.');
+    const change = /\b(CREATE|INSERT|MERGE|SET|DELETE|REMOVE|DROP|LOAD|FOREACH|ALTER)\b/i.exec(skeleton(query));
+    if (change) throw refuse(`This box only asks: ${change[1].toUpperCase()} is not allowed.`);
     const t0 = performance.now();
     const rows = execute(this.#db, query);
     return { rows, ms: performance.now() - t0 };

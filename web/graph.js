@@ -9,7 +9,7 @@ import { moveText } from './words.js';
 const NS = 'http://www.w3.org/2000/svg';
 const HEIGHT = 190; // what the graph may take before its rows get too tight to tell apart
 const WAVE_MS = 1300, STEP_MS = 130; // the green wave from the goal: in all, and per round at most
-const ARROWS = 60; // a graph of more states draws arrow heads on fatal moves only
+export const ARROWS = 60; // a graph of more states draws arrow heads on fatal moves only
 
 function s(tag, attrs = {}, ...kids) {
   const node = document.createElementNS(NS, tag);
@@ -283,12 +283,12 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     seen.observe(svg);
   }
 
-  // The states of an answer (Ask the graph): marked, and joined into a way when they come in order.
-  function answer(ids, inOrder = false) {
+  // The states of an answer (Ask the graph), and the ways among them: lists of states in order.
+  function answer(ids, ways = []) {
     if (!refs) return;
-    const marked = new Set(ids);
+    const marked = new Set([...ids, ...ways.flat()]);
     for (const [id, g] of refs.marks) g.classList.toggle('answer', marked.has(id));
-    const way = new Set(inOrder ? ids.slice(1).map((id, i) => refs.byPair.get(pairKey(ids[i], id))) : []);
+    const way = new Set(ways.flatMap((list) => list.slice(1).map((id, i) => refs.byPair.get(pairKey(list[i], id)))));
     for (const ref of refs.links) ref.g.classList.toggle('answer', way.has(ref));
   }
 

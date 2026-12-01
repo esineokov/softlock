@@ -61,7 +61,7 @@ def render_explain(r: Report, traps: list[dict]) -> str:
 
 def fatal_count(r: Report) -> str:
     """`1 fatal move`, or `1 fatal move in 6 situations` when it is fatal in more than one."""
-    moves, situations = len(fatal_groups(r)), len(r.fatal_moves)
+    moves, situations = len(fatal_groups(r)), len({f.src for f in r.fatal_moves})
     return plural(moves, "fatal move") + (f" in {situations} situations" if situations > moves else "")
 
 
@@ -99,6 +99,6 @@ def render(r: Report) -> str:
         lines.extend(warnings)
     if r.verdict == "SOFTLOCK" and r.explained < len(r.fatal_moves):
         lines.append("")
-        lines.append(f"Note: {r.explained} of {len(r.fatal_moves)} situations with a fatal move were explained "
+        lines.append(f"Note: {r.explained} of {len(r.fatal_moves)} fatal moves, counted in every situation, were explained "
                      f"(limit {checks.MAX_EXPLAINED}); the verdict and the list of fatal moves are complete.")
     return "\n".join(lines)

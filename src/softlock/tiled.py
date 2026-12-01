@@ -17,6 +17,10 @@ PROPERTIES = {
     "action": {"requires", "consumes", "sets"}, "start": set(), "goal": {"requires"},
 }
 LISTS = ("consumes", "sets")
+# Where the point an object is placed by lies in its box, by the `objectalignment` of its tileset.
+ALIGNMENTS = {"unspecified": (0.0, 1.0), "topleft": (0.0, 0.0), "top": (0.5, 0.0), "topright": (1.0, 0.0), "left": (0.0, 0.5),
+              "center": (0.5, 0.5), "right": (1.0, 0.5), "bottomleft": (0.0, 1.0), "bottom": (0.5, 1.0), "bottomright": (1.0, 1.0)}
+FLIPS = 0xF0000000  # the high bits of a gid say how the tile is turned
 
 
 class TiledError(ValueError):
@@ -44,15 +48,28 @@ def _properties(raw: Any) -> dict[str, Any]:
     return {p["name"]: p.get("value") for p in raw or [] if isinstance(p, dict) and "name" in p}
 
 
-def _objects(layers: list[dict], dx: float = 0.0, dy: float = 0.0) -> Iterator[_Object]:
+def _tile(tilesets: list[dict], gid: int) -> tuple[dict, dict]:
+    """The tileset of a tile object and the tile itself, as far as the map holds them (an external tileset is only a name)."""
+    gid &= ~FLIPS
+    own = max((t for t in tilesets if t.get("firstgid", 1) <= gid), key=lambda t: t.get("firstgid", 1), default={})
+    tile = next((t for t in own.get("tiles", []) if t.get("id") == gid - own.get("firstgid", 1)), {})
+    return own, tile
+
+
+def _objects(layers: list[dict], tilesets: list[dict], dx: float = 0.0, dy: float = 0.0) -> Iterator[_Object]:
     for layer in layers:
         x0, y0 = dx + float(layer.get("offsetx", 0)), dy + float(layer.get("offsety", 0))
         if layer.get("type") == "group":
-            yield from _objects(layer.get("layers", []), x0, y0)
+            yield from _objects(layer.get("layers", []), tilesets, x0, y0)
         if layer.get("type") != "objectgroup":
             continue
         for o in layer.get("objects", []):
+            if "template" in o:  # what the template says is in another file, its class and properties included
+                raise TiledError(f"object {o.get('id', '?')}: made from the template {o['template']!r}; detach it, templates are not read")
             kind = str(o.get("type") or o.get("class") or "")  # Tiled 1.9 wrote `class`
+            tileset, tile = _tile(tilesets, o["gid"]) if "gid" in o else ({}, {})
+            if not kind and str(tile.get("type") or tile.get("class") or "") in PROPERTIES:
+                raise TiledError(f"object {o.get('id', '?')}: its class is only on the tile; give the object the class as well")
             if kind not in PROPERTIES:
                 continue
             name = str(o.get("name", "")).strip().replace(" ", "_")
@@ -62,13 +79,20 @@ def _objects(layers: list[dict], dx: float = 0.0, dy: float = 0.0) -> Iterator[_
             x, y = x0 + float(o.get("x", 0)), y0 + float(o.get("y", 0))
             width, height = float(o.get("width", 0)), float(o.get("height", 0))
             line = tuple((x + float(p["x"]), y + float(p["y"])) for p in o.get("polyline", []))
-            if "gid" in o:  # a tile object stands on its bottom edge
-                y -= height
+            if "gid" in o:  # a tile object is placed by a point of its box, the lower left corner unless the tileset says otherwise
+                align = str(tileset.get("objectalignment", "unspecified"))
+                if align not in ALIGNMENTS:
+                    raise TiledError(f"{where}: unknown objectalignment {align!r}")
+                x, y = x - ALIGNMENTS[align][0] * width, y - ALIGNMENTS[align][1] * height
             found = _properties(o.get("properties"))
             unknown = sorted(set(found) - PROPERTIES[kind])
             if unknown:
                 known = ", ".join(sorted(PROPERTIES[kind])) or "none"
                 raise TiledError(f"{where}: unknown property {unknown[0]!r} (known: {known})")
+            for key, value in found.items():
+                want = bool if key == "one_way" else int if key == "count" else str
+                if not isinstance(value, want) or (want is int and isinstance(value, bool)):
+                    raise TiledError(f"{where}: {key} must be a property of type {want.__name__ if want is not str else 'string'}, got {value!r}")
             yield _Object(kind, name, where, x, y, width, height, line, found)
 
 
@@ -91,7 +115,7 @@ def level_data(text: str) -> dict[str, Any]:
         raise TiledError("not a Tiled map: save the map as JSON (.tmj)")
     if doc.get("orientation", "orthogonal") != "orthogonal":
         raise TiledError(f"only orthogonal maps are supported, this one is {doc['orientation']}")
-    objects = list(_objects(doc["layers"]))
+    objects = list(_objects(doc["layers"], [t for t in doc.get("tilesets", []) if isinstance(t, dict)]))
     rooms = [o for o in objects if o.kind == "room"]
     if not rooms:
         raise TiledError("no rooms: draw rectangles with the class `room` on an object layer")
@@ -118,10 +142,10 @@ def level_data(text: str) -> dict[str, Any]:
             src, dst = room_at(o.line[0], o.where), room_at(o.line[-1], o.where)
             if src == dst:
                 raise TiledError(f"{o.where}: the line starts and ends in {src}")
-            data["exits"].append({"from": src, "to": dst, "both": o.properties.get("one_way") is not True, **_spec(o)})
+            data["exits"].append({"from": src, "to": dst, "both": not o.properties.get("one_way", False), **_spec(o)})
         elif o.kind == "item":
             count = o.properties.get("count", 1)
-            if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            if count < 1:
                 raise TiledError(f"{o.where}: count must be a whole number from 1, got {count!r}")
             data["rooms"][room_at(o.centre, o.where)].setdefault("items", []).extend([o.name] * count)
         elif o.kind == "action":

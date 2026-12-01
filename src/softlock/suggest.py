@@ -16,7 +16,7 @@ MAX_CHECKS = 200
 @dataclass(frozen=True)
 class Suggestions:
     fixes: tuple[str, ...]
-    checks: int  # analyze calls made here, the initial one included unless a report was passed
+    checks: int  # edits judged here, the initial check included unless a report was passed
     exhausted: bool  # candidates were left untried because the budget ran out
     verdict: str  # verdict of the original level
 
@@ -96,11 +96,22 @@ def _candidates(level: Level, fatal: tuple[FatalMove, ...]) -> Iterator[tuple[st
         yield from sorted(group.items())
 
 
-def _still_made(edited: Level, level: Level, report: Report) -> bool:
-    """True unless the edit only took the fatal moves away: a rule that can no longer be used is no fix."""
-    refs = {f.ref for f in report.fatal_moves}
-    before = {m.ref for m in expand(level).moves} & refs
-    return before <= {m.ref for m in expand(edited).moves}
+def _worth_a_check(edited: Level, refs: set[str]) -> bool:
+    """A cheap sieve before the full check, in plain Python: False if the edited level surely is no fix, because a
+    fatal rule can no longer be used in it at all, or because some situation in it still cannot win."""
+    graph = expand(edited)
+    if not graph.complete:
+        return False
+    back: dict[int, list[int]] = {}
+    for m in graph.moves:
+        back.setdefault(m.dst, []).append(m.src)
+    win, todo = set(graph.goals), list(graph.goals)
+    while todo:
+        for src in back.get(todo.pop(), ()):
+            if src not in win:
+                win.add(src)
+                todo.append(src)
+    return len(win) == len(graph.states) and refs <= {m.ref for m in graph.moves}
 
 
 def find_fixes(
@@ -112,6 +123,7 @@ def find_fixes(
         checks = 1
     if report.verdict != "SOFTLOCK":
         return Suggestions((), checks, False, report.verdict)
+    refs = {f.ref for f in report.fatal_moves}
     found: list[str] = []
     exhausted = False
     for text, edited in _candidates(level, report.fatal_moves):
@@ -121,7 +133,7 @@ def find_fixes(
             exhausted = True
             break
         checks += 1
-        if analyze(edited).verdict == "OK" and _still_made(edited, level, report):
+        if _worth_a_check(edited, refs) and analyze(edited).verdict == "OK":
             found.append(text)
     return Suggestions(tuple(found), checks, exhausted, report.verdict)
 

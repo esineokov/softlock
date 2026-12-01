@@ -56,9 +56,10 @@ export function verdictText(report) {
     return { headline: 'This level cannot be won', detail: `UNBEATABLE (${states}; the goal cannot be reached from the start)` };
   }
   const n = fatalGroups(report).length;
+  const situations = new Set(report.fatalMoves.map((f) => f.src)).size;
   return {
     headline: `${plural(n, 'move')} ${n === 1 ? 'makes' : 'make'} this level unwinnable`,
-    detail: `${report.verdict} (${states}, ${plural(report.traps.length, 'trap state')}, ${plural(n, 'fatal move')}${report.fatalMoves.length > n ? ` in ${report.fatalMoves.length} situations` : ''})`,
+    detail: `${report.verdict} (${states}, ${plural(report.traps.length, 'trap state')}, ${plural(n, 'fatal move')}${situations > n ? ` in ${situations} situations` : ''})`,
   };
 }
 

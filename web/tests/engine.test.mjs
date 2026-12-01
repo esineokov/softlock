@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { QUERIES } from '../queries.js';
-import { inAskedOrder, queryParts, QUESTIONS } from '../questions.js';
+import { inAskedOrder, queryParts, QUESTIONS, skeleton } from '../questions.js';
 import { executed, nodeEngine, raw } from './node-engine.mjs';
 
 const graph = (set, name) =>
@@ -49,12 +49,19 @@ test('ask runs a question as it is and refuses to change the graph', async () =>
   assert.throws(() => engine.ask('RETURN 1'), /no level loaded/);
   engine.load(BROKEN);
   assert.deepEqual(engine.ask('MATCH (s:State) RETURN count(s) AS n').rows, [{ n: 5 }]);
-  assert.throws(() => engine.ask('   '), /type a question first/);
+  for (const none of ['   ', '// SET', '/* why? */']) assert.throws(() => engine.ask(none), /Type a question first/);
   for (const bad of ['MATCH (s:State) SET s.goal = true', 'CREATE (:X)', 'match (n) detach delete n', 'MERGE (a:X)', 'MATCH (n) REMOVE n.id', 'DROP INDEX state_id']) {
-    assert.throws(() => engine.ask(bad), /this box only asks/, bad);
+    assert.throws(() => engine.ask(bad), (e) => /This box only asks/.test(e.message) && e.ours === true, bad);
   }
   assert.deepEqual(engine.ask("MATCH (s:State) WHERE s.room = 'SET' RETURN count(s) AS n").rows, [{ n: 0 }], 'a word in quotes is only a word');
-  assert.throws(() => engine.ask('MATCH (s:State'), 'an error of Relate is passed on');
+  assert.throws(() => engine.ask('MATCH (s:State'), (e) => e.ours === undefined, 'an error of Relate is passed on');
+  // a word in a comment is only a word, and an apostrophe in a comment hides nothing
+  assert.deepEqual(engine.ask('MATCH (s:State) // which states set the flag?\nRETURN count(s) AS n').rows, [{ n: 5 }]);
+  for (const bad of ["MATCH (s:State) // don't\nSET s.goal = true // don't\nRETURN count(s) AS n", "MATCH (s:State) /* ' */ SET s.goal = true /* ' */",
+    'INSERT (:State {id: 99})', "MATCH (s:State) WHERE s.room = 'it\\'s' SET s.goal = true"]) {
+    assert.throws(() => engine.ask(bad), /This box only asks/, bad);
+  }
+  assert.deepEqual(engine.ask('MATCH (s:State {id: 0}) CALL (s) { MATCH (s)-[:MOVE]->(x) RETURN count(x) AS n } RETURN s.id AS id, n').rows, [{ id: 0, n: 1 }]);
   assert.equal(engine.rows('Q_STATE_COUNT')[0].n, 5);
 });
 
@@ -81,13 +88,19 @@ test('the example questions run on every named level; the first three answer on 
   const [walk] = zork.ask(QUESTIONS[2].query).rows;
   assert.deepEqual([walk.rooms, walk.situations.length, traps], [16, 32, 32], 'stuck, and every room of the level is open');
   const [way] = engine.ask(QUESTIONS[1].query).rows;
-  assert.deepEqual(way.p.map((x) => x.kind), Array.from({ length: 15 }, (_, i) => (i % 2 ? 'relationship' : 'node')), 'a path: 8 states and 7 moves in turn');
+  assert.deepEqual(way.p.map((x) => x.kind), Array.from({ length: 13 }, (_, i) => (i % 2 ? 'relationship' : 'node')), 'a path: 7 states and 6 moves in turn');
 });
 
 test('the columns of an answer stand in the order of RETURN', () => {
   assert.deepEqual(inAskedOrder(['rooms', 'fatal_move', 'situations'], QUESTIONS[2].query), ['fatal_move', 'rooms', 'situations']);
   assert.deepEqual(inAskedOrder(['fatal_move', 'p'], 'MATCH p = (a)-->(b) RETURN p, a.x AS fatal_move'), ['p', 'fatal_move']);
   assert.deepEqual(inAskedOrder(['b', 'count(*)'], 'MATCH (b) RETURN count(*), b'), ['count(*)', 'b']);
+  assert.deepEqual(inAskedOrder(['s', 's.id', 's.room'], 'MATCH (s:State) RETURN s.id, s.room, s'), ['s.id', 's.room', 's']);
+  assert.deepEqual(inAskedOrder(['len', 'n', 'p', 'r'], 'MATCH p = (a)-->(b) RETURN nodes(p) AS n, relationships(p) AS r, length(p) AS len, p ORDER BY len'), ['n', 'r', 'len', 'p']);
+  assert.deepEqual(inAskedOrder(['items', 'room'], 'MATCH (r:Room) RETURN r.name AS room, COLLECT { MATCH (i:Item)-[:LIES_IN]->(r) RETURN i.name } AS items'), ['room', 'items']);
+  assert.deepEqual(inAskedOrder(['a', 'b'], "RETURN 'x, RETURN y' AS b, [1, 2] AS a // RETURN c"), ['b', 'a']);
+  assert.deepEqual(inAskedOrder(['x', 'a'], 'MATCH (n)'), ['x', 'a']);
+  assert.equal(skeleton("a 'b//c' // d"), "a '    '     ");
   assert.deepEqual(inAskedOrder(['exit', 'must_be_absent', 'needs'], QUESTIONS[3].query), ['exit', 'needs', 'must_be_absent']);
   assert.deepEqual(inAskedOrder(['a.id', 'b.id'], 'MATCH (a)-->(b) return b.id, a.id order by a.id'), ['b.id', 'a.id']);
 });

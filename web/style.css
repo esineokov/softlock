@@ -465,8 +465,8 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 #ask-out th { color: var(--muted); font-weight: 600; }
 #graph .g-answer { display: none; fill: none; stroke: var(--torch); stroke-width: 2.4; }
 #graph .g-state.answer .g-answer { display: inline; }
-#graph .g-link.answer .g-line { stroke: var(--torch); stroke-width: 4; }
-#graph .g-link.answer .g-head { fill: var(--torch); }
+#graph .g-link.answer .g-line, #graph.checked .g-link.answer .g-line { stroke: var(--torch); stroke-width: 4; }
+#graph .g-link.answer .g-head, #graph.checked .g-link.answer .g-head { fill: var(--torch); }
 
 /* query log */
 #log { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }

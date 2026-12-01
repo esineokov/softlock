@@ -92,6 +92,14 @@ def test_not_exhausted_when_everything_was_tried_or_limit_reached():
     assert find_fixes(load_level("levels/the-well.yaml")) == Suggestions((), 1, False, "OK")
 
 
+def test_the_full_check_is_asked_only_about_edits_that_may_help(monkeypatch):
+    level = load_level("levels-broken/zork-1-dam.yaml")
+    report = analyze(level)
+    calls = _counting(monkeypatch)
+    r = find_fixes(level, report=report)
+    assert r.checks > 5 and len(calls) == len(r.fixes) == 1  # the others were sieved out without a store
+
+
 def test_default_cap():
     assert suggest_module.MAX_CHECKS == 200
 

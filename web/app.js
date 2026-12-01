@@ -7,7 +7,7 @@
 //
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
-let QUERIES, WASM_BYTES, applyMove, buildScene, createDungeon, createEngine, createGraph, fatalGroups, fatalNote, fatalText, itemsLeft,
+let ARROWS, QUERIES, WASM_BYTES, applyMove, buildScene, createDungeon, createEngine, createGraph, fatalGroups, fatalNote, fatalText, itemsLeft,
   QUESTIONS, inAskedOrder, queryParts, legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
   stepText, undo, verdictText, walkthroughText, warningLines;
 
@@ -32,7 +32,7 @@ async function loadModules() {
   ({ buildScene, legendItems, sceneState } = scene);
   ({ createDungeon, legendIcon } = dungeon);
   ({ stateKind } = states);
-  ({ createGraph } = graph);
+  ({ ARROWS, createGraph } = graph);
   ({ previewRows } = preview);
   ({ QUESTIONS, inAskedOrder, queryParts } = questions);
 }
@@ -80,6 +80,7 @@ const ui = {
   graphCount: $('graph-count'),
   graphNote: $('graph-note'),
   graphLegend: $('graph-legend'),
+  ask: $('ask'),
   askPick: $('ask-pick'),
   askText: $('ask-text'),
   askPaint: $('ask-paint'),
@@ -172,7 +173,7 @@ function renderGraphInfo() {
   ui.graphCount.textContent = `${plural(states.length, 'situation')}, ${plural(moves.length, 'move')}${app.checked ? `, ${plural(traps, 'trap')}` : ''}`;
   const items = [];
   if (kinds.includes('open')) items.push([markIcon(['circle', { r: 6, fill: '#8890a6' }]), 'a situation']);
-  items.push([markIcon(['path', { d: 'M-11,0 H11', stroke: '#8890a6', 'stroke-width': 2 }]), 'a move (no arrow: both ways)']);
+  items.push([markIcon(['path', { d: 'M-11,0 H11', stroke: '#8890a6', 'stroke-width': 2 }]), states.length <= ARROWS ? 'a move (no arrow: both ways)' : 'a move']);
   if (kinds.includes('safe')) items.push([markIcon(['circle', { r: 6, fill: '#3fae9a' }]), 'the goal can still be reached']);
   items.push([markIcon(['circle', { r: 9, fill: 'none', stroke: '#f1ead8', 'stroke-width': 1.6, 'stroke-dasharray': '3.4 2.2' }]), 'the start']);
   if (kinds.includes('goal')) items.push([markIcon(['path', { d: STAR, fill: '#ffd86b' }]), 'the goal']);
@@ -200,8 +201,8 @@ function renderGraphNote(text = null, id = null) {
   }
 }
 
-// The answer to a typed question: a table, and on the graph the path or the states in it. A column `state`
-// (ids or lists of ids) or `states` (a way, in order) names states as well.
+// The answer to a typed question: a table, and on the graph the paths and the states in it, and the
+// states a column `state` or `states` names by their ids.
 const ASK_ROWS = 50;
 const LABEL = /^(?:go|open|take|do) \S/;
 const isNode = (v) => v?.kind === 'node' && Array.isArray(v.labels);
@@ -246,20 +247,54 @@ function renderAnswer({ rows, ms }) {
   clearAnswer();
   ui.askSay.textContent = `${plural(rows.length, 'row')} in ${ms.toFixed(1)} ms${rows.length > ASK_ROWS ? `, the first ${ASK_ROWS} are shown` : ''}`;
   if (rows.length === 0) return;
-  const columns = inAskedOrder(Object.keys(rows[0]), ui.askText.value).filter((c) => c !== 'state' && c !== 'states');
+  const columns = inAskedOrder(Object.keys(rows[0]), ui.askText.value);
   const line = (tag, values) => {
     const tr = el('tr');
     for (const v of values) tr.append(el(tag, v));
     return tr;
   };
-  if (columns.length) {
-    ui.askOut.append(line('th', columns), ...rows.slice(0, ASK_ROWS).map((r) => line('td', columns.map((c) => cell(r[c])))));
-    ui.askBox.hidden = false;
+  ui.askOut.append(line('th', columns), ...rows.slice(0, ASK_ROWS).map((r) => line('td', columns.map((c) => cell(r[c])))));
+  ui.askBox.hidden = false;
+  const ids = [], ways = [];
+  const gather = (v) => {
+    if (isPath(v)) ways.push(v.filter(isState).map((x) => x.properties.id));
+    else if (isState(v)) ids.push(v.properties.id);
+    else if (Array.isArray(v)) v.forEach(gather);
+  };
+  for (const row of rows) {
+    Object.values(row).forEach(gather);
+    for (const named of [row.state, row.states].flat()) if (Number.isInteger(named)) ids.push(named);
   }
-  const values = rows.flatMap((r) => Object.values(r));
-  const way = values.find(isPath)?.filter(isState).map((v) => v.properties.id) ?? rows.find((r) => Array.isArray(r.states))?.states;
-  const ids = way ?? [...rows.flatMap((r) => r.state ?? []), ...values.flat().filter(isState).map((v) => v.properties.id)];
-  app.graph.answer(ids.filter((id) => Number.isInteger(id)), way !== undefined);
+  app.graph.answer(ids, ways);
+}
+
+// One question to the copy of the level in a worker (ask-worker.js): the answer, or an error. The
+// worker is stopped when the question takes too long; the next question starts another one.
+function askAside(query) {
+  const seconds = Number(ui.ask.dataset.seconds);
+  app.asker ??= { worker: new Worker('./ask-worker.js', { type: 'module' }), graph: null };
+  const { worker } = app.asker;
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const drop = (why) => {
+      clearTimeout(timer);
+      worker.terminate();
+      app.asker = null;
+      reject(Object.assign(new Error(why), { ours: true }));
+    };
+    worker.onerror = (e) => drop(`The question could not be asked: ${e.message || 'the worker did not start'}`);
+    worker.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      if (data.broken) drop(data.broken);
+      else if (data.ready) {
+        timer = setTimeout(() => drop(`No answer in ${seconds} s, so the question was stopped. Listing paths without an end is slow: try MATCH ANY SHORTEST (a)-[:MOVE]->*(b).`), seconds * 1000);
+      } else if (data.error) reject(Object.assign(new Error(data.error), { ours: data.ours }));
+      else resolve(data);
+    };
+    timer = setTimeout(() => drop('Relate did not start for this question.'), 60000);
+    worker.postMessage({ graph: app.asker.graph === app.source ? null : app.source, query });
+    app.asker.graph = app.source;
+  });
 }
 
 // Runs the question in the box. The marks come first: most questions are about traps.
@@ -270,11 +305,17 @@ async function ask() {
     renderReport();
     await show(app.game);
   }
+  const query = ui.askText.value;
+  clearAnswer();
+  ui.askSay.textContent = 'Asking…';
   try {
-    renderAnswer(app.engine.ask(ui.askText.value));
+    const answer = await askAside(query);
+    app.engine.log.push({ name: 'your question', text: query, ms: answer.ms, rows: answer.rows.length });
+    renderLog();
+    renderAnswer(answer);
   } catch (e) {
     clearAnswer();
-    ui.askSay.textContent = `Relate says: ${e.message}`;
+    ui.askSay.textContent = e.ours ? e.message : `Relate says: ${e.message}`;
   }
 }
 
@@ -336,7 +377,7 @@ function renderLog() {
     const entry = log[app.logShown];
     const line = el('details');
     line.append(el('summary', `${entry.name} · ${entry.ms.toFixed(1)} ms · ${plural(entry.rows, 'row')}`));
-    line.append(el('pre', QUERIES[entry.name] ?? ''));
+    line.append(el('pre', entry.text ?? QUERIES[entry.name] ?? ''));
     const li = el('li');
     li.append(line);
     ui.logLines.append(li);
@@ -666,6 +707,7 @@ async function loadGraph(file, entry, version) {
   const graph = await fetchJson(`./${file}`);
   if (!graph.layout || typeof graph.layout !== 'object') throw new Error(`${file} has no room layout`);
   app.engine.load(graph); // replaces the previous graph and restarts the query log
+  app.source = graph;
   app.entry = entry;
   app.version = version;
   app.checked = false;

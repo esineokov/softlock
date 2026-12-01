@@ -14,12 +14,13 @@ FATAL = Q_FATAL_PATHS.split("\nRETURN")[0]
 EXAMPLES: tuple[tuple[str, str], ...] = (
     ("Which move is fatal?", f"{FATAL}\nRETURN DISTINCT m.label AS fatal_move"),
     ("How does the player get there?",
-     f"{FATAL}\nMATCH p = ANY SHORTEST (:State {{start: true}})-[:MOVE]->*(b)\nRETURN m.label AS fatal_move, p AS way"),
+     f"{FATAL}\nMATCH p = ANY SHORTEST (:State {{start: true}})-[:MOVE]->*(a)\nRETURN m.label AS fatal_move, p AS way_to_it"),
     ("Where can a stuck player still walk?",
      f"{FATAL}\nMATCH ANY SHORTEST (b)-[:MOVE]->*(t:State)\nRETURN m.label AS fatal_move, count(DISTINCT t.room) AS rooms"),
-    ("What do stuck players still carry, and what would it open?",
-     "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[:NEEDS]-(x:Exit)\nWHERE t.winnable IS NULL\n"
-     "RETURN k.name AS item, collect(DISTINCT x.id) AS opens, count(DISTINCT t) AS trap_states ORDER BY item"),
+    ("What do stuck players still carry, and which exits ask for it?",
+     "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[n:NEEDS]-(x:Exit)\n"
+     "WHERE t.winnable IS NULL AND n.negated = false AND NOT EXISTS { MATCH (t)-[:OPENED]->(x) }\n"
+     "RETURN k.name AS item, collect(DISTINCT x.id) AS asked_for_by, count(DISTINCT t) AS trap_states ORDER BY item"),
 )
 
 
