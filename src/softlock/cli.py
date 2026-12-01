@@ -22,7 +22,7 @@ from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, shortest_walkthrough
 from softlock.expand import DEFAULT_MAX_STATES, expand
 from softlock.history import HistoryError, bisect
-from softlock.model import Level, LevelError, load_level
+from softlock.model import MAP_SUFFIX, Level, LevelError, load_level
 from softlock.picture import render_html
 from softlock.report import exit_code, render, render_explain
 from softlock.store import build_store, fingerprint, open_store
@@ -37,14 +37,14 @@ WALK_TIMEOUT_S = 10
 
 
 def collect_levels(path: str | os.PathLike) -> list[Path]:
-    """A level file, or every `*.yaml` in a folder except `expected.yaml`, sorted."""
+    """A level file, or every `*.yaml` and `*.tmj` in a folder except `expected.yaml`, sorted."""
     p = Path(path)
     if p.is_file():
         return [p]
     if p.is_dir():
-        found = sorted(x for x in p.glob("*.yaml") if x.is_file() and x.name != EXPECT_FILE)
+        found = sorted(x for x in p.iterdir() if x.suffix in (".yaml", MAP_SUFFIX) and x.is_file() and x.name != EXPECT_FILE)
         if not found:
-            raise LevelError(f"{p}: no level files (*.yaml) found")
+            raise LevelError(f"{p}: no level files (*.yaml, *.tmj) found")
         return found
     raise LevelError(f"{p}: no such file or directory")
 

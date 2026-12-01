@@ -30,6 +30,13 @@ jobs:
         run: softlock check levels --stores stores --verify-store
       - name: Check broken levels (must match expected findings)
         run: softlock check levels-broken --expect levels-broken/expected.yaml
+      - name: The same as an action of another repository would run it
+        uses: ./
+        with:
+          levels: levels-broken
+          expect: levels-broken/expected.yaml
+      - name: A level drawn in Tiled
+        run: softlock check levels-extra/one-key-two-doors.tmj | grep 'Fatal move: open kitchen->cellar'
       - name: Check the page data is current
         run: softlock web --check
       - name: Page unit tests

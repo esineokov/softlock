@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from softlock.checks import Report, analyze
-from softlock.model import LevelError, parse_level_text
+from softlock.model import MAP_SUFFIX, LevelError, parse_level_text
 
 
 class HistoryError(ValueError):
@@ -88,7 +88,7 @@ def _check(top: str, sha: str, subject: str, path: str, name: str) -> Finding:
     if shown.returncode != 0:
         raise HistoryError(f"cannot read {path} at {sha[:7]}: {_text(shown.stderr)}")
     try:
-        level = parse_level_text(shown.stdout.decode("utf-8"), name)
+        level = parse_level_text(shown.stdout.decode("utf-8"), name, path if path.lower().endswith(MAP_SUFFIX) else None)
     except UnicodeDecodeError as e:
         return Finding(sha, subject, "INVALID", path, None, f"cannot decode as UTF-8: {e}")
     except LevelError as e:

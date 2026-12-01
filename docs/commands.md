@@ -312,6 +312,18 @@ Single edits that remove every softlock:
 
 ## Checking every change
 
+In the repository of a game, `action.yml` makes the check one step of a workflow; a level edit that adds a trap fails it,
+with the move and the reason in the log:
+
+```yaml
+- uses: actions/checkout@v4
+- uses: esineokov/softlock@main
+  with:
+    levels: levels        # a file or a folder: YAML levels, Tiled maps (.tmj)
+```
+
+In this repository:
+
 `.github/workflows/softlock.yml` runs on every push and pull request: install,
 `softlock check levels --stores stores --verify-store` (the real levels must be clean and their
 stores fresh), `softlock check levels-broken --expect levels-broken/expected.yaml` (the

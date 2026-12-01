@@ -1,6 +1,6 @@
 # SoftLock
 
-SoftLock reads a game level written as YAML (rooms, items, locked doors, switches), builds every
+SoftLock reads a game level (rooms, items, locked doors, switches; YAML or a Tiled map), builds every
 situation a player can reach (up to a state cap), stores that state graph in a [Relate](https://github.com/relatedb/relate)
 embedded graph database, and uses Cypher queries to find the move after which the level can no
 longer be finished: a softlock.
@@ -105,8 +105,8 @@ patch notes (our own sample of a few dozen games, one rater, November 2026) put 
 and quest-order logic at roughly 13-20% of the fixes; the larger share came from scripts,
 cutscenes and triggers, physics and collision, menus and input, and saving and loading, none of
 which SoftLock sees. In lock-and-key genres the logic share was higher, about a third. The level
-is also written a second time, as YAML, and can drift from the game; there is no importer from a
-level editor yet.
+is also written a second time, as YAML, and can drift from the game, unless it is drawn in Tiled: a `.tmj` map
+with room and exit objects is read as it is ([how](docs/level-format.md#a-level-drawn-in-tiled)).
 
 ## How it uses Relate
 
@@ -182,7 +182,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 | [`softlock bisect LEVEL`](docs/commands.md#which-commit-broke-the-level) | The commit that broke a level tracked by git (a hint to confirm). |
 | [`softlock suggest LEVEL`](docs/commands.md#single-edit-suggestions) | Single edits after which no softlock is reported, each re-checked. |
 | [Relate MCP, read-only](docs/commands.md#ask-an-agent-mcp) | An agent queries a committed store; example in `examples/mcp.json`. |
-| [GitHub Actions](docs/commands.md#checking-every-change) | A level edit that introduces a softlock fails the build. |
+| [GitHub Actions](docs/commands.md#checking-every-change) | A level edit that introduces a softlock fails the build; usable as an action from another repository. |
 
 ## Where the data lives
 

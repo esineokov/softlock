@@ -29,3 +29,25 @@ and `requires` and `consumes` may name an item that exists only there:
 inventory: [key, key]
 exits: [{from: hall, to: vault, requires: key >= 2, consumes: key}]
 ```
+
+## A level drawn in Tiled
+
+A map of the [Tiled](https://www.mapeditor.org/) editor saved as JSON (`.tmj`) is a level file too: every command
+that takes a `.yaml` level takes a `.tmj`, and a folder may hold both kinds. Nothing is converted; the map stays the
+source. Tile layers and other objects are ignored. SoftLock reads objects by their class:
+
+| Class | Draw | Custom properties |
+|---|---|---|
+| `room` | a named rectangle | |
+| `exit` | a line that starts in one room and ends in another; two-way unless `one_way` | `requires`, `consumes`, `sets`, `door`, `one_way` (bool) |
+| `item` | a named point, rectangle or tile in a room | `count` (int) |
+| `action` | a named point in a room | `requires`, `consumes`, `sets` |
+| `start`, `goal` | a point in a room | `goal`: `requires` |
+
+A list is written with commas (`consumes`: `key, gem`). Spaces in names become `_`. The map itself may have the properties `title`, `about`,
+`source` and `inventory`. An unknown property of these objects is an error, so a typo does not open a door.
+Rooms must not overlap where something stands, and rotated objects and other orientations are refused.
+
+`levels-extra/one-key-two-doors.tmj` is the example of the README as a map; a test requires that it is the same level.
+The reader follows the [JSON map format](https://doc.mapeditor.org/en/stable/reference/json-map-format/) of Tiled 1.12
+(and 1.9, which wrote `class` for `type`). It was tested on maps written by hand after that page, not on maps of real projects.

@@ -1,0 +1,31 @@
+name: SoftLock
+description: Fails when a level edit makes a game level unwinnable, and names the move and the reason.
+inputs:
+  levels:
+    description: A level file or a folder of levels (YAML, or Tiled maps saved as .tmj).
+    required: true
+  expect:
+    description: A file of expected findings; findings that match it do not fail the run.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install SoftLock
+      shell: bash
+      run: python -m venv "$RUNNER_TEMP/softlock" && "$RUNNER_TEMP/softlock/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
+    - name: Check the levels
+      shell: bash
+      env:
+        LEVELS: ${{ inputs.levels }}
+        EXPECT: ${{ inputs.expect }}
+        DO_NOT_TRACK: "1"
+        RELATE_TELEMETRY: "0"
+      run: |
+        if [ -n "$EXPECT" ]; then
+          "$RUNNER_TEMP/softlock/bin/softlock" check "$LEVELS" --expect "$EXPECT"
+        else
+          "$RUNNER_TEMP/softlock/bin/softlock" check "$LEVELS"
+        fi

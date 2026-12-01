@@ -1,4 +1,4 @@
-"""Level model and YAML loader (format v1)."""
+"""Level model and loader: YAML (format v1) or a Tiled map."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from typing import Any
 
 import yaml
 
+from softlock import tiled
 from softlock.expr import Expr, ExprError, parse
 
+MAP_SUFFIX = ".tmj"
 RESERVED_PREFIX = "open:"
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _KEYWORDS = frozenset({"true", "and", "or", "not"})
@@ -281,8 +283,14 @@ def _check_names(level: Level) -> None:
 
 
 def parse_level_text(text: str, name: str, source: str | None = None) -> Level:
-    """Parse the YAML text of a level; `source` (default `name`) prefixes parse errors."""
+    """Parse the text of a level; `source` (default `name`) prefixes parse errors. A source ending in
+    `.tmj` is a Tiled map, anything else is YAML."""
     where = source if source is not None else name
+    if where.lower().endswith(MAP_SUFFIX):
+        try:
+            return parse_level(tiled.level_data(text), name)
+        except tiled.TiledError as e:
+            raise LevelError(f"{where}: {e}") from e
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
