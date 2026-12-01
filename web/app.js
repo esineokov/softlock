@@ -457,6 +457,22 @@ function renderReport() {
       showStage(); // the focus may have scrolled the scene away
     });
     box.append(play);
+    if (app.entry?.name === 'one-key-two-doors' && app.version === 'broken' && app.entry.fixed
+        && move.label === 'open kitchen->cellar') {
+      const fix = el('button', 'Apply fix and replay', 'fix-replay');
+      fix.type = 'button';
+      fix.addEventListener('click', async () => {
+        await act(async () => {
+          // The paired demo file adds one key to the kitchen. Recheck that graph before replaying.
+          await loadLevel(app.entry, 'fixed');
+          runCheck();
+          renderReport();
+          await replay(move, ['go cellar->kitchen', 'take key in kitchen', 'open kitchen->garden']);
+        }, { toMoves: true });
+        showStage();
+      });
+      box.append(el('p', 'Fix: Add one more key in the kitchen.', 'fatal-note'), fix);
+    }
     ui.findings.append(box);
   }
   for (const line of warningLines(report)) ui.findings.append(el('p', line, 'warning'));
@@ -647,11 +663,11 @@ function showStage() {
 
 // "Play it": restarts and replays the way to a fatal move and the move itself, one move at a
 // time, matching each label against the moves Relate offers from the state reached so far.
-async function replay(f) {
+async function replay(f, followUp = []) {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   showStage();
   await show(restart(app.game));
-  for (const label of [...(f.path ?? []), f.label]) {
+  for (const label of [...(f.path ?? []), f.label, ...followUp]) {
     await sleep(still ? REPLAY_STILL_MS : REPLAY_BEAT_MS);
     const move = app.moves.find((m) => m.label === label);
     if (!move) throw new Error(`cannot replay ${f.label}: there is no move '${label}' from here`);

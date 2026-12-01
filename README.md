@@ -41,9 +41,9 @@ one-key-two-doors: OK  (10 states, no softlocks)
 Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
 ```
 
-The same Cypher also runs in the browser, through Relate's WebAssembly build: `softlock serve`
-starts a local page where you play the level, press `Check level` and see the same verdict and
-fatal move in the graph of all reachable situations, with every query listed ([details](docs/commands.md#play-it-in-the-browser)).
+[Play the browser demo](https://esineokov.github.io/softlock/) or run `softlock serve` locally.
+Open the cellar, press **Check level**, then **Apply fix and replay**. Relate in WebAssembly
+checks the second key and replays the cellar route to the garden ([details](docs/commands.md#play-it-in-the-browser)).
 
 ![The page after Play it on one-key-two-doors](docs/page-one-key-two-doors.png)
 

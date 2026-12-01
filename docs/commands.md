@@ -152,7 +152,9 @@ appears with the query that found it, and the graph lights up from the goal back
 states that can still win, red diamonds for traps, a thick red line for a fatal move. On the map, rooms
 that are always a trap fill with red mist, a warning sign marks a fatal move, and walking into a trap
 turns the room red, with the words "You are stuck" under the scene (`Play it` replays the way into
-the trap). `Show walkthrough` gives a way to win.
+the trap). In **One key, two doors**, `Apply fix and replay` loads the version with a second key
+in the kitchen, checks it in Relate and opens the cellar first again before continuing to the garden.
+`Show walkthrough` gives a way to win.
 `Random level` loads one of 30 generated levels, never the one already shown
 (15 with a softlock and 15 without); a generated level has a single version. The 30 levels come from the
 same seeded generator as the benchmark and are chosen at export time by Python, but the page learns

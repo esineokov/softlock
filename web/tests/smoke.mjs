@@ -367,6 +367,18 @@ async function main() {
 
     await scenario(false);
 
+    // Apply the paired fix directly from the finding and replay the cellar route to the goal.
+    await pickVersion('broken');
+    await press('#check');
+    check((await text('#findings')).includes('Add one more key in the kitchen'), 'the finding describes the exact fix');
+    await press('#findings button.fix-replay');
+    check(await text('#error') === '', 'the fixed replay runs without errors');
+    check((await verdict())[1] === 'OK (10 states, no softlocks)', 'Relate rechecks the fixed rules');
+    check(await hero() === 'garden' && await text('#status') === 'You reached the goal in 5 moves.',
+      'the fixed replay ends at the goal via the cellar');
+    check(await ev(`document.querySelector('#map .door[data-door="kitchen->cellar"]').dataset.look`) === 'open',
+      'the fixed replay still uses the original fatal door');
+
     // The scene itself, played with the mouse (the broken version again).
     await pickVersion('broken');
     // the key on the floor is a button: a click takes it
