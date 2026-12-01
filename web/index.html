@@ -99,6 +99,13 @@
     <div class="graph-wrap"><svg id="graph" role="group" aria-label="State graph" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <p id="graph-note"></p>
     <ul id="graph-legend" class="legend" aria-label="What the marks mean"></ul>
+    <details id="ask">
+      <summary>Ask the graph your own question</summary>
+      <label class="ask-pick">Example <select id="ask-pick" disabled></select></label>
+      <textarea id="ask-text" rows="4" spellcheck="false" autocapitalize="off" aria-label="Question in Cypher" disabled></textarea>
+      <div class="row"><button type="button" id="ask-run" class="primary" disabled>Ask</button><p id="ask-say" role="status"></p></div>
+      <div class="ask-out" tabindex="0" role="region" aria-label="Answer" hidden><table id="ask-out"></table></div>
+    </details>
   </section>
 </main>
 

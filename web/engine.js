@@ -215,6 +215,20 @@ class Engine {
     return { states: this.rows('Q_WEB_GRAPH_STATES'), moves: this.rows('Q_WEB_GRAPH_MOVES') };
   }
 
+  // A question typed on the page, run as it is on the loaded graph. Only questions: a statement that
+  // would change the graph is refused, because the page goes on working with it.
+  ask(text) {
+    if (this.#db === null) throw new Error('no level loaded');
+    const query = text.trim();
+    if (query === '') throw new Error('type a question first');
+    const bare = query.replace(/'[^']*'|"[^"]*"|`[^`]*`/g, "''");
+    const change = /\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP|LOAD|CALL|FOREACH|ALTER)\b/i.exec(bare);
+    if (change) throw new Error(`this box only asks: ${change[1].toUpperCase()} is not allowed`);
+    const t0 = performance.now();
+    const rows = execute(this.#db, query);
+    return { rows, ms: performance.now() - t0 };
+  }
+
   // The labels of a shortest way from the start to a state.
   pathTo(id) {
     return id === this.startId() ? [] : this.#steps('Q_PATH_TO_STATE', { id });

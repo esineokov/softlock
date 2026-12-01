@@ -115,7 +115,7 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     }
     for (const state of rows.states) {
       const g = s('g', { class: `g-state${state.start ? ' start' : ''}${state.goal ? ' goal' : ''}`, 'data-state': state.id, role: 'button', tabindex: '-1' },
-        s('circle', { class: 'g-reach' }), s('circle', { class: 'g-ring' }), s('circle', { class: 'g-dot' }), s('rect', { class: 'g-square' }), s('path', { class: 'g-star' }),
+        s('circle', { class: 'g-reach' }), s('circle', { class: 'g-ring' }), s('circle', { class: 'g-answer' }), s('circle', { class: 'g-dot' }), s('rect', { class: 'g-square' }), s('path', { class: 'g-star' }),
         s('text', { class: 'g-label', 'aria-hidden': 'true' }, stateLabel(state, rows.states)));
       g.addEventListener('click', (ev) => {
         // a finger on a tight graph only looks; a second tap on the same state goes there
@@ -174,7 +174,8 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     svg.style.setProperty('--focus-r', `${n1(r + 8)}px`);
     for (const [id, g] of refs.marks) {
       g.setAttribute('transform', `translate(${n1(place.x(id))} ${n1(place.y(id))})`);
-      const [reach, ring, dot, square, starred, label] = g.children;
+      const [reach, ring, told, dot, square, starred, label] = g.children;
+      told.setAttribute('r', n1(r + 5));
       label.setAttribute('y', n1(r + 17));
       const half = place.words ? label.getComputedTextLength() / 2 + 3 : 0, x = place.x(id);
       label.setAttribute('x', n1(Math.max(half - x, Math.min(0, w - half - x)))); // a long name stays inside the picture
@@ -282,6 +283,15 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
     seen.observe(svg);
   }
 
+  // The states of an answer (Ask the graph): marked, and joined into a way when they come in order.
+  function answer(ids, inOrder = false) {
+    if (!refs) return;
+    const marked = new Set(ids);
+    for (const [id, g] of refs.marks) g.classList.toggle('answer', marked.has(id));
+    const way = new Set(inOrder ? ids.slice(1).map((id, i) => refs.byPair.get(pairKey(ids[i], id))) : []);
+    for (const ref of refs.links) ref.g.classList.toggle('answer', way.has(ref));
+  }
+
   // The state a move leads to, shown while its button is pointed at.
   function hint(id) {
     for (const [other, g] of refs?.marks ?? []) g.classList.toggle('hinted', other === id);
@@ -314,7 +324,7 @@ export function createGraph(svg, { onPick, onHover, box } = {}) {
   if (box && typeof ResizeObserver === 'function') new ResizeObserver(() => resize()).observe(box);
 
   return {
-    load, update, mark, hint, resize,
+    load, update, mark, hint, answer, resize,
     describe: (id) => (byId.has(id) ? stateText(byId.get(id), checked) : ''),
   };
 }

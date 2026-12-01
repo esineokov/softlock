@@ -8,7 +8,7 @@
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
 let QUERIES, WASM_BYTES, applyMove, buildScene, createDungeon, createEngine, createGraph, fatalGroups, fatalNote, fatalText, itemsLeft,
-  legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
+  QUESTIONS, legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
   stepText, undo, verdictText, walkthroughText, warningLines;
 
 async function modules(files) {
@@ -20,8 +20,8 @@ async function modules(files) {
 }
 
 async function loadModules() {
-  const [words, queries, engine, game, scene, dungeon, states, graph, preview] = await modules(
-    ['./words.js', './queries.js', './engine.js', './game.js', './scene.js', './dungeon.js', './states.js', './graph.js', './preview.js']);
+  const [words, queries, engine, game, scene, dungeon, states, graph, preview, questions] = await modules(
+    ['./words.js', './queries.js', './engine.js', './game.js', './scene.js', './dungeon.js', './states.js', './graph.js', './preview.js', './questions.js']);
   ({ levelTitle, moveText, pretty, stepText } = words);
   ({ QUERIES } = queries);
   ({ WASM_BYTES, createEngine } = engine);
@@ -34,6 +34,7 @@ async function loadModules() {
   ({ stateKind } = states);
   ({ createGraph } = graph);
   ({ previewRows } = preview);
+  ({ QUESTIONS } = questions);
 }
 
 const WASM = './vendor/relate-wasm/relate_bg.wasm';
@@ -79,6 +80,12 @@ const ui = {
   graphCount: $('graph-count'),
   graphNote: $('graph-note'),
   graphLegend: $('graph-legend'),
+  askPick: $('ask-pick'),
+  askText: $('ask-text'),
+  askRun: $('ask-run'),
+  askSay: $('ask-say'),
+  askBox: document.querySelector('.ask-out'),
+  askOut: $('ask-out'),
   log: $('log'),
   logCount: $('log-count'),
   logLines: $('log-lines'),
@@ -189,6 +196,53 @@ function renderGraphNote(text = null, id = null) {
     ui.graphNote.textContent = mine && `You are ${mine.charAt(0).toLowerCase()}${mine.slice(1)}.`;
   } else {
     ui.graphNote.textContent = `${text}. Click to go there.`;
+  }
+}
+
+// The answer to a typed question: a table, and on the graph the states it names in a column `state`
+// (ids or lists of ids) or `states` (a way, in order).
+const ASK_ROWS = 50;
+const cell = (v) => (v === null || v === undefined ? NONE : Array.isArray(v) ? v.map(cell).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+function clearAnswer() {
+  ui.askSay.textContent = '';
+  ui.askBox.hidden = true;
+  ui.askOut.replaceChildren();
+  app.graph?.answer([]);
+}
+
+function renderAnswer({ rows, ms }) {
+  clearAnswer();
+  ui.askSay.textContent = `${plural(rows.length, 'row')} in ${ms.toFixed(1)} ms${rows.length > ASK_ROWS ? `, the first ${ASK_ROWS} are shown` : ''}`;
+  if (rows.length === 0) return;
+  const columns = Object.keys(rows[0]).filter((c) => c !== 'state' && c !== 'states');
+  const line = (tag, values) => {
+    const tr = el('tr');
+    for (const v of values) tr.append(el(tag, v));
+    return tr;
+  };
+  if (columns.length) {
+    ui.askOut.append(line('th', columns), ...rows.slice(0, ASK_ROWS).map((r) => line('td', columns.map((c) => cell(r[c])))));
+    ui.askBox.hidden = false;
+  }
+  const way = rows.find((r) => Array.isArray(r.states))?.states;
+  const ids = way ?? rows.flatMap((r) => r.state ?? []);
+  app.graph.answer(ids.filter((id) => Number.isInteger(id)), way !== undefined);
+}
+
+// Runs the question in the box. The marks come first: most questions are about traps.
+async function ask() {
+  const fresh = !app.checked;
+  runCheck();
+  if (fresh) {
+    renderReport();
+    await show(app.game);
+  }
+  try {
+    renderAnswer(app.engine.ask(ui.askText.value));
+  } catch (e) {
+    clearAnswer();
+    ui.askSay.textContent = `Relate says: ${e.message}`;
   }
 }
 
@@ -402,6 +456,7 @@ function syncControls() {
   ui.check.disabled = !ready || app.checked;
   ui.check.textContent = app.checked ? 'Checked' : 'Check level';
   ui.walkthrough.disabled = !ready || app.walkShown;
+  for (const x of [ui.askPick, ui.askText, ui.askRun]) x.disabled = !ready;
   for (const b of ui.findings.querySelectorAll('button')) b.disabled = !ready;
   ui.main.setAttribute('aria-busy', String(app.busy));
 }
@@ -418,7 +473,7 @@ function clearError() {
 
 // ---- actions ----
 
-const CONTROLS = 'button, select, input, summary';
+const CONTROLS = 'button, select, input, textarea, summary';
 const usable = (node) => node?.isConnected && !node.disabled && node.getClientRects().length > 0;
 
 // Where keyboard focus goes after an action. `toMoves`: the first move button (the status
@@ -587,6 +642,7 @@ async function loadGraph(file, entry, version) {
   app.items = [];
   renderReport();
   renderAbout();
+  clearAnswer();
   try {
     app.items = app.engine.rows('Q_WEB_ITEMS');
     const startId = app.engine.startId();
@@ -694,6 +750,12 @@ async function start() {
       o.value = lv.name;
       return o;
     }));
+    ui.askPick.replaceChildren(...QUESTIONS.map((q, i) => {
+      const o = el('option', q.text);
+      o.value = String(i);
+      return o;
+    }));
+    ui.askText.value = QUESTIONS[0].query;
     const first = index.levels[0];
     // only a picture: if it fails, the level itself is loaded below all the same
     await preview(first, defaultVersion(first)).catch(() => app.dungeon.load(null));
@@ -738,6 +800,13 @@ ui.walkthrough.addEventListener('click', () => act(async () => {
   renderReport();
   if (fresh) await show(app.game);
 }));
+ui.askPick.addEventListener('change', () => { ui.askText.value = QUESTIONS[Number(ui.askPick.value)].query; });
+ui.askRun.addEventListener('click', () => act(ask));
+ui.askText.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey)) return;
+  ev.preventDefault();
+  act(ask);
+});
 
 // On a phone the map sticks to the top and covers what is scrolled under it: the stylesheet has to
 // know how tall it is now, so that nothing focused ends up behind it.

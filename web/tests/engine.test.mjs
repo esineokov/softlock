@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { QUESTIONS } from '../questions.js';
 import { executed, nodeEngine, raw } from './node-engine.mjs';
 
 const graph = (set, name) =>
@@ -40,6 +41,42 @@ test('check asks for the fatal moves twice, by marks and by paths, and refuses t
   assert.deepEqual(engine.rows('Q_FATAL_PATHS').map((x) => [x.src, x.dst, x.label]), r.fatalMoves.map((x) => [x.src, x.dst, x.label]));
   raw(engine, 'MATCH (s:State) WHERE s.winnable IS NULL SET s.winnable = true'); // marks that are wrong
   assert.throws(() => engine.check(), /Q_FATAL_PATHS and Q_FATAL_MOVES disagree/);
+});
+
+test('ask runs a question as it is and refuses to change the graph', async () => {
+  const engine = await nodeEngine();
+  assert.throws(() => engine.ask('RETURN 1'), /no level loaded/);
+  engine.load(BROKEN);
+  assert.deepEqual(engine.ask('MATCH (s:State) RETURN count(s) AS n').rows, [{ n: 5 }]);
+  assert.throws(() => engine.ask('   '), /type a question first/);
+  for (const bad of ['MATCH (s:State) SET s.goal = true', 'CREATE (:X)', 'match (n) detach delete n', 'MERGE (a:X)', 'MATCH (n) REMOVE n.id', 'DROP INDEX state_id']) {
+    assert.throws(() => engine.ask(bad), /this box only asks/, bad);
+  }
+  assert.deepEqual(engine.ask("MATCH (s:State) WHERE s.room = 'SET' RETURN count(s) AS n").rows, [{ n: 0 }], 'a word in quotes is only a word');
+  assert.throws(() => engine.ask('MATCH (s:State'), 'an error of Relate is passed on');
+  assert.equal(engine.rows('Q_STATE_COUNT')[0].n, 5);
+});
+
+test('the example questions run on every named level; the first three answer on the broken ones', async () => {
+  for (const set of ['levels', 'levels-broken']) {
+    for (const name of ['one-key-two-doors', 'other-m-sector-3', 'the-well', 'the-manor']) {
+      const engine = await nodeEngine();
+      engine.load(graph(set, name));
+      engine.check();
+      for (const [i, q] of QUESTIONS.entries()) {
+        const { rows } = engine.ask(q.query);
+        assert.ok(i === 3 || (rows.length > 0) === (set === 'levels-broken'), `${set}/${name}: ${q.text}`);
+      }
+    }
+  }
+  const engine = await nodeEngine();
+  engine.load(graph('levels-broken', 'other-m-sector-3'));
+  engine.check();
+  const [far] = engine.ask(QUESTIONS[0].query).rows;
+  assert.deepEqual([far.situations, far.rooms, far.state.length], [15, 6, 15]);
+  const [way] = engine.ask(QUESTIONS[1].query).rows;
+  assert.equal(way.way.length, 7);
+  assert.equal(way.states.length, 8);
 });
 
 test('moves from the start state', async () => {

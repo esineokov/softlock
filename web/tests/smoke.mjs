@@ -531,6 +531,24 @@ async function main() {
     check((await marks('.trap')).length === 15 && await count('#graph .g-link.fatal') === 1 && (await trapRooms()).length === 0,
       `Other M: 15 traps in the graph, none of them a room (got ${(await marks('.trap')).length})`);
     await shoot('other-m-checked', BOTH);
+    // Ask the graph: an example, a question of one's own, a mistake, and nothing that changes the graph
+    await ev(`document.querySelector('#ask').open = true`);
+    await press('#ask-run');
+    check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('15') && (await marks('.answer')).length === 15,
+      `the first example marks the 15 situations (got '${await text('#ask-say')}', ${(await marks('.answer')).length})`);
+    const askFor = async (query) => {
+      await ev(`document.querySelector('#ask-text').value = ${JSON.stringify(query)}`);
+      await press('#ask-run');
+      return text('#ask-say');
+    };
+    check((await askFor('MATCH (s:State {goal: true}) RETURN s.room AS room, s.id AS state')).startsWith('1 row in')
+      && (await text('#ask-out')).includes('past_red_door') && (await marks('.answer')).length === 1, 'a question of one\'s own is answered');
+    check((await askFor('MATCH (s:State')).startsWith('Relate says:') && (await marks('.answer')).length === 0, 'a mistake is told, not shown as an error of the page');
+    check((await askFor('MATCH (s:State) SET s.goal = true')).includes('SET is not allowed'), 'the box only asks');
+    check(await text('#error') === '' && (await marks('')).length === 35, 'and the graph is as it was');
+    await ev(`(() => { const s = document.querySelector('#ask-pick'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await press('#ask-run');
+    check(await count('#graph .g-link.answer') === 7 && (await text('#ask-out')).includes('do battle_space_pirates'), 'a way is shown as a way: 7 moves');
     // check 7: the manor
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);

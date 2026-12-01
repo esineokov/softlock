@@ -436,6 +436,27 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 @keyframes g-fatal { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes g-show { from { opacity: 0; } }
 
+/* a question of one's own */
+#ask { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#ask > summary { cursor: pointer; font-weight: 600; }
+#ask[open] > summary { margin-bottom: 10px; }
+.ask-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+.ask-pick select { color: var(--text); }
+#ask-text {
+  display: block; width: 100%; margin: 8px 0; padding: 9px 11px; resize: vertical; border: 1px solid var(--edge); border-radius: 6px;
+  background: var(--panel); color: var(--text); font: 13.5px/1.5 var(--mono); white-space: pre; overflow-x: auto;
+}
+#ask .row { align-items: center; }
+#ask-say { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.ask-out { margin-top: 10px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+#ask-out { border-collapse: collapse; font-size: 14px; }
+#ask-out th, #ask-out td { padding: 5px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+#ask-out th { color: var(--muted); font-weight: 600; }
+#graph .g-answer { display: none; fill: none; stroke: var(--torch); stroke-width: 2.4; }
+#graph .g-state.answer .g-answer { display: inline; }
+#graph .g-link.answer .g-line { stroke: var(--torch); stroke-width: 4; }
+#graph .g-link.answer .g-head { fill: var(--torch); }
+
 /* query log */
 #log { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
 #log > summary { cursor: pointer; color: var(--muted); }
