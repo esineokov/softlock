@@ -92,7 +92,7 @@ def test_every_passage_of_a_level_is_a_passage_of_the_game(folder, name):
 
 @pytest.mark.parametrize("group,first,last", [(MAZE, "MAZE-1", "MAZE-15"), (MINE, "MINE-ENTRANCE", "LOWER-SHAFT"),
                                               (MINE, "LADDER-BOTTOM", "DEAD-END-5")])
-def test_a_room_that_stands_for_several_is_one_connected_place(group, first, last):
+def test_a_room_that_stands_for_several_can_be_crossed_both_ways(group, first, last):
     def reach(start: str) -> set[str]:
         seen, todo = {start}, [start]
         while todo:
@@ -110,7 +110,7 @@ def test_a_room_that_stands_for_several_is_one_connected_place(group, first, las
     ("zork-1-dam", "do wait_while_the_water_rises", "flag 'room_full_of_water' is now set, but dam_lobby->maintenance_room needs it unset"),
     ("zork-1-hades", "do light_the_candles_with_the_torch", "candles is spent, but light_the_candles_with_a_match still needs it"),
 ])
-def test_the_one_fatal_move_is_the_one_the_guides_warn_about(name, label, reason):
+def test_the_one_fatal_move_and_its_reason(name, label, reason):
     broken, fixed = (analyze(load_level(ROOT / f / f"{name}.yaml")) for f in ("levels-broken", "levels"))
     assert broken.verdict == "SOFTLOCK" and {f.label for f in broken.fatal_moves} == {label}
     assert broken.fatal_moves[0].reason == reason

@@ -7,10 +7,11 @@
 # tests/data/zork1-rooms.json) and lists what is left out. Darkness, fights, timers and the carrying limit
 # are not modelled. The line numbers below are of that commit.
 #
-# The bell makes the player drop the candles, and they go out (LLD-ROOM, 1actions.zil:1082-1101). They must be lit
-# again (1115-1125) and the book read (1102-1113) before the gate opens. A match lights them; the torch is so hot that the
-# candles are gone for good (CANDLES-FCN, 1actions.zil:2372-2378). There is no second pair of candles.
-# The five matches and the six turns of the ceremony are not counted, and the candles count as out before the bell.
+# The bell makes the player drop the candles he holds, and they go out (LLD-ROOM, 1actions.zil:1082-1101). Held and burning,
+# they frighten the spirits (1115-1125), and the book read then opens the gate (1102-1113). A match lights them; the torch
+# is so hot that unlit candles are gone for good (CANDLES-FCN, 1actions.zil:2371-2378), here or anywhere else. There is no second pair.
+# The candles count as out when the bell rings (put down before, they stay lit); the five matches and the six turns of
+# the ceremony are not counted.
 title: "Zork I: bell, book and candles"
 about: A bell, a book and candles drive the spirits from the gate of Hades. Matches and a torch give fire.
 source: https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd

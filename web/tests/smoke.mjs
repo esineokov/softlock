@@ -567,7 +567,7 @@ async function main() {
     check(await ev(`document.querySelector('#map .action[data-action=pull_lever]').classList.contains('lever')`), 'the manor has its lever');
     await press('#check');
     const manor = await text('#verdict .detail');
-    check(manor === 'SOFTLOCK (119 states, 35 trap states, 6 fatal moves)', `manor verdict (got '${manor}')`);
+    check(manor === 'SOFTLOCK (119 states, 35 trap states, 1 fatal move in 6 situations)', `manor verdict (got '${manor}')`);
     const manorFindings = await text('#findings');
     check(manorFindings.includes('Open the door from hall to cellar'), `manor findings name the cellar door (got '${manorFindings}')`);
     check(manorFindings.includes('Fatal in 6 different situations'), 'manor findings carry the count note');

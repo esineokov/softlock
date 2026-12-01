@@ -46,7 +46,7 @@ export function moveBadge(move, checked) {
   return checked && move.fatal === true ? 'leads into a trap' : null;
 }
 
-// The verdict twice: in plain words, and with the counts the command line prints.
+// The verdict twice: in plain words, and with the counts (the command line counts a move once per situation).
 export function verdictText(report) {
   const states = plural(report.states, 'state');
   if (report.verdict === 'OK') {
@@ -58,7 +58,7 @@ export function verdictText(report) {
   const n = fatalGroups(report).length;
   return {
     headline: `${plural(n, 'move')} ${n === 1 ? 'makes' : 'make'} this level unwinnable`,
-    detail: `${report.verdict} (${states}, ${plural(report.traps.length, 'trap state')}, ${plural(report.fatalMoves.length, 'fatal move')})`,
+    detail: `${report.verdict} (${states}, ${plural(report.traps.length, 'trap state')}, ${plural(n, 'fatal move')}${report.fatalMoves.length > n ? ` in ${report.fatalMoves.length} situations` : ''})`,
   };
 }
 

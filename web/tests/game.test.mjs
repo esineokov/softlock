@@ -64,11 +64,11 @@ const rep = (over = {}) => ({
   deadRooms: [], deadItems: [], walkthrough: null, trapRooms: [], ...over,
 });
 
-test('verdictText: plain words first, then the counts the command line prints', () => {
+test('verdictText: plain words first, then the counts', () => {
   const f = rep().fatalMoves[0];
   assert.deepEqual(verdictText(rep()), { headline: '1 move makes this level unwinnable', detail: 'SOFTLOCK (5 states, 2 trap states, 1 fatal move)' });
   assert.deepEqual(verdictText(rep({ traps: [1], fatalMoves: [f, { ...f, src: 3 }] })),
-    { headline: '1 move makes this level unwinnable', detail: 'SOFTLOCK (5 states, 1 trap state, 2 fatal moves)' }, 'one move, fatal in two situations');
+    { headline: '1 move makes this level unwinnable', detail: 'SOFTLOCK (5 states, 1 trap state, 1 fatal move in 2 situations)' }, 'one move, fatal in two situations');
   assert.equal(verdictText(rep({ fatalMoves: [f, { ...f, ref: 'b' }] })).headline, '2 moves make this level unwinnable');
   assert.deepEqual(verdictText(rep({ verdict: 'OK', states: 1 })), { headline: 'No trap in this level', detail: 'OK (1 state, no softlocks)' });
   assert.deepEqual(verdictText(rep({ verdict: 'UNBEATABLE' })),

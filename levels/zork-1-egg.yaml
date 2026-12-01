@@ -9,8 +9,9 @@
 #
 # The egg (1dungeon.zil:1154) can be opened by the player only by breaking it, which also breaks the canary
 # inside (1actions.zil:2919-2965). The thief opens it unharmed when he puts his booty down, alive in his
-# den or at his death (DEPOSIT-BOOTY, 1actions.zil:1897-1908; called at 2038). The canary is one of the treasures the
-# score of 350 needs, and only 350 opens the way to the end (gverbs.zil:1855-1857).
+# den or at his death (DEPOSIT-BOOTY, 1actions.zil:1897-1908; called at 3897 and 2038). He gets it as a gift, as
+# here, or steals it (left out: chance). The canary is one of the treasures the score of 350 needs, and only 350
+# opens the way to the end (gverbs.zil:1855-1857).
 title: "Zork I: the egg and the thief"
 about: The same house and caves, but the thief cannot be beaten before he has the egg.
 source: https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
@@ -30,7 +31,7 @@ rooms:
   gallery: {}
   studio: {}
   troll_room: {}
-  maze: {}  # fifteen rooms in the game
+  maze: {}  # twenty rooms in the game, with the dead ends and the grating room
   cyclops_room: {}
   treasure_room: {}
   strange_passage: {}

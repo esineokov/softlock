@@ -68,9 +68,9 @@ purpose: the levels are broken. Details and expected output: [docs/commands.md](
 
 **Zork I (1980), from its own source code**, public under MIT since 2025. Only the thief can open the
 jewelled egg unharmed. Kill him before he has it, and the game can never be finished; it does not say so.
-SoftLock finds that move and two more that players' guides or the code confirm, in three levels written from
-the rules of the game. A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`;
-what is modelled and what is left out: [docs/case-zork.md](docs/case-zork.md).
+SoftLock finds that move, and one more in each of two other parts of the game, in levels written from its rules.
+A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`; what is modelled, what
+is left out and who else describes these traps: [docs/case-zork.md](docs/case-zork.md).
 
 **Metroid: Other M (2010).** A door could stay locked for good after ordinary moves in an unlucky order;
 Nintendo published the order on a [support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921).
