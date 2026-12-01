@@ -270,9 +270,20 @@ function renderAnswer({ rows, ms }) {
 
 // One question to the copy of the level in a worker (ask-worker.js): the answer, or an error. The
 // worker is stopped when the question takes too long; the next question starts another one.
+const newAsker = () => ({ worker: new Worker('./ask-worker.js', { type: 'module' }), graph: null });
+
+// Opening the box starts the worker, so that the first answer does not wait for Relate.
+function warmAsker() {
+  if (app.asker || !app.source || !ui.ask.open) return;
+  const asker = newAsker(), graph = app.source;
+  app.asker = asker;
+  asker.worker.onmessage = ({ data }) => { if (data.loaded) asker.graph = graph; };
+  asker.worker.postMessage({ graph, query: null });
+}
+
 function askAside(query) {
   const seconds = Number(ui.ask.dataset.seconds);
-  app.asker ??= { worker: new Worker('./ask-worker.js', { type: 'module' }), graph: null };
+  app.asker ??= newAsker();
   const { worker } = app.asker;
   return new Promise((resolve, reject) => {
     let timer = null;
@@ -284,6 +295,7 @@ function askAside(query) {
     };
     worker.onerror = (e) => drop(`The question could not be asked: ${e.message || 'the worker did not start'}`);
     worker.onmessage = ({ data }) => {
+      if (data.loaded) return; // the warming up came to its end meanwhile
       clearTimeout(timer);
       if (data.broken) drop(data.broken);
       else if (data.ready) {
@@ -885,6 +897,7 @@ ui.askText.addEventListener('input', () => {
 });
 ui.askText.addEventListener('scroll', paintQuestion);
 ui.askRun.addEventListener('click', () => act(ask));
+ui.ask.addEventListener('toggle', warmAsker);
 ui.askText.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey)) return;
   ev.preventDefault();

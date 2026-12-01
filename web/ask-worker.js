@@ -1,6 +1,7 @@
 // Answers typed questions on a copy of the level's graph, in a thread of its own: a slow question
 // cannot stop the page, and whatever a question does to the copy does not reach the graph the page
-// works with. One message in ({ graph, query }), `ready` and one answer out.
+// works with. One message in ({ graph, query }), `ready` and one answer out; without a query the graph
+// is only loaded, ahead of the first question.
 import init, { RelateDb } from './vendor/relate-wasm/relate.js';
 import { createEngine } from './engine.js';
 
@@ -17,6 +18,10 @@ self.onmessage = async ({ data: { graph, query } }) => {
     }
   } catch (e) {
     self.postMessage({ broken: `Relate cannot start for this question: ${e.message}` });
+    return;
+  }
+  if (query === null) {
+    self.postMessage({ loaded: true });
     return;
   }
   self.postMessage({ ready: true });
