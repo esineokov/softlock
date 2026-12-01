@@ -1,5 +1,5 @@
-// Example questions for "Ask the graph". Any other question can be typed on the page; a column named
-// `state` (a state id) or `states` (a list of them, in order) is shown on the graph.
+// Example questions for "Ask the graph". Any other question can be typed on the page. A path or a state
+// in the answer is shown on the graph; so is a column named `state` (a state id) or `states` (a list of them).
 
 // What a fatal move is: the first lines of Q_FATAL_PATHS. Every question about traps starts from them.
 const FATAL = `MATCH (a:State)-[m:MOVE]->(b:State)
@@ -15,14 +15,14 @@ RETURN m.label AS fatal_move`,
   {
     text: 'How does the player get there?',
     query: `${FATAL}
-MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(a)
-RETURN m.label AS fatal_move, [x IN relationships(p) | x.label] AS way, [x IN nodes(p) | x.id] + b.id AS states`,
+MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(b)
+RETURN m.label AS fatal_move, p`,
   },
   {
     text: 'Where can a stuck player still walk?',
     query: `${FATAL}
 MATCH ANY SHORTEST (b)-[:MOVE]->*(t:State)
-RETURN m.label AS fatal_move, count(t) AS situations, count(DISTINCT t.room) AS rooms, collect(t.id) AS state`,
+RETURN m.label AS fatal_move, count(DISTINCT t.room) AS rooms, collect(t) AS situations`,
   },
   {
     text: 'What does each door need?',
@@ -35,12 +35,23 @@ ORDER BY exit, needs`,
 // Relate returns a row as an object with sorted names: put the columns back in the order of RETURN.
 export function inAskedOrder(columns, query) {
   const asked = query.slice(query.toUpperCase().lastIndexOf('RETURN'));
-  const at = (name) => Math.max(asked.lastIndexOf(` AS ${name}`), asked.indexOf(name));
+  const at = (name) => {
+    const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const found = new RegExp(`\\bAS\\s+${word}(?!\\w)`, 'i').exec(asked) ?? new RegExp(`(?<![\\w.])${word}(?!\\w)`).exec(asked);
+    return found ? found.index : asked.length;
+  };
   return [...columns].sort((a, b) => at(a) - at(b));
 }
 
-// A query in parts, [text, kind]: 'safe' for "there is a path to the goal", 'doom' for "there is none".
+// A query in parts, [text, kind]: 'safe' for "there is a path to the goal", 'doom' for "there is none",
+// 'more' for a pattern added to the definition of a fatal move.
 export function queryParts(text) {
+  const added = text.startsWith(`${FATAL}\n`) ? text.slice(FATAL.length) : '';
+  return [...conditions(added === '' ? text : FATAL),
+    ...added.split(/^(MATCH .*)$/m).filter((part) => part !== '').map((part) => [part, part.startsWith('MATCH ') ? 'more' : null])];
+}
+
+function conditions(text) {
   return text.split(/((?:NOT )?EXISTS \{[^]*?\}\) \}|a[.]winnable = true|b[.]winnable IS NULL)/).filter((part) => part !== '')
     .map((part) => [part, /^NOT EXISTS|IS NULL$/.test(part) ? 'doom' : /^EXISTS|= true$/.test(part) ? 'safe' : null]);
 }

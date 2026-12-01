@@ -124,8 +124,8 @@ same seeded generator as the benchmark and are chosen at export time by Python, 
 nothing from that choice: whether a level has a trap is found in the browser by Relate when you press
 `Check level`. `Ask the graph your own question`, under the graph, runs any reading Cypher query in the same
 tab (four examples; a query with `CREATE`, `SET`, `DELETE` and the like is refused). Its lines for "there is
-a path to the goal" and "there is none" wear the colours of the graph. The rows stand in a table, and a column named `state` or
-`states` is also lit on the graph. The list "Queries run by Relate in this tab" shows every Cypher query that
+a path to the goal" and "there is none" wear the colours of the graph. The rows stand in a table; a path or the states in the answer
+are lit on the graph. The list "Queries run by Relate in this tab" shows every Cypher query that
 produced what is on screen, with its text. The screenshot near the top of the [README](../README.md) shows
 the page after `Play it` on `one-key-two-doors`.
 

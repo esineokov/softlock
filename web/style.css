@@ -236,7 +236,7 @@ main {
 #map .hero.walking .h-body { animation: dg-step 0.34s linear infinite; }
 #map .hero.walking .h-foot.a { animation: dg-foot 0.34s linear infinite; }
 #map .hero.walking .h-foot.b { animation: dg-foot 0.34s linear -0.17s infinite; }
-#map .hero.stuck .h-body { animation: none; transform: translate(-7px, -3px) rotate(74deg); }
+#map .hero.stuck .h-body { animation: none; transform: translate(-1px, 1px) rotate(11deg); }
 #map .hero.stuck .h-eyes { display: none; }
 #map .hero.stuck .h-shut { display: block; }
 #map .hero.stuck .h-flame { fill: #6b2a22; }
@@ -451,6 +451,7 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 #ask-paint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--text); background: none; }
 #ask-paint .q-safe { color: var(--safe-ink); }
 #ask-paint .q-doom { color: var(--doom-ink); }
+#ask-paint .q-more { color: var(--torch); }
 #ask-text { position: relative; display: block; width: 100%; resize: vertical; overflow: auto; border-color: var(--edge); background: transparent; color: transparent; caret-color: var(--torch); }
 #ask-text::selection { background: rgb(143 176 255 / 35%); color: transparent; }
 @media (forced-colors: active) { #ask-paint { display: none; } #ask-text { color: CanvasText; } }

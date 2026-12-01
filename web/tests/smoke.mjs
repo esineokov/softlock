@@ -541,15 +541,16 @@ async function main() {
     check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('Go from next room to ice beam room (way 2)'), `the first example names the fatal move (got '${await text('#ask-say')}')`);
     await example(2);
     await press('#ask-run');
-    check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('15') && (await marks('.answer')).length === 15,
+    check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('15 situations') && (await marks('.answer')).length === 15,
       `the third example marks the 15 situations (got '${await text('#ask-say')}', ${(await marks('.answer')).length})`);
     const askFor = async (query) => {
-      await ev(`document.querySelector('#ask-text').value = ${JSON.stringify(query)}`);
+      await ev(`(() => { const t = document.querySelector('#ask-text'); t.value = ${JSON.stringify(query)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await press('#ask-run');
       return text('#ask-say');
     };
     check((await askFor('MATCH (s:State {goal: true}) RETURN s.room AS room, s.id AS state')).startsWith('1 row in')
       && (await text('#ask-out')).includes('past_red_door') && (await marks('.answer')).length === 1, 'a question of one\'s own is answered');
+    check(await ev(`document.querySelector('#ask-pick').selectedOptions[0].textContent`) === 'a question of your own', 'the list says that the question is one\'s own');
     check((await askFor('MATCH (s:State')).startsWith('Relate says:') && (await marks('.answer')).length === 0, 'a mistake is told, not shown as an error of the page');
     check((await askFor('MATCH (s:State) SET s.goal = true')).includes('SET is not allowed'), 'the box only asks');
     check(await text('#error') === '' && (await marks('')).length === 35, 'and the graph is as it was');

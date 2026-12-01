@@ -200,16 +200,28 @@ function renderGraphNote(text = null, id = null) {
   }
 }
 
-// The answer to a typed question: a table, and on the graph the states it names in a column `state`
-// (ids or lists of ids) or `states` (a way, in order).
+// The answer to a typed question: a table, and on the graph the path or the states in it. A column `state`
+// (ids or lists of ids) or `states` (a way, in order) names states as well.
 const ASK_ROWS = 50;
 const LABEL = /^(?:go|open|take|do) \S/;
-const cell = (v) => {
+const isNode = (v) => v?.kind === 'node' && Array.isArray(v.labels);
+const isState = (v) => isNode(v) && v.labels.includes('State');
+const isMove = (v) => v?.kind === 'relationship';
+// a path comes as its nodes and relationships in turn
+const isPath = (v) => Array.isArray(v) && v.length > 1 && v.every((x, i) => (i % 2 ? isMove(x) : isNode(x)));
+
+function cell(v) {
   if (v === null || v === undefined) return NONE;
-  if (Array.isArray(v)) return v.length ? v.map(cell).join(v.every((x) => LABEL.test(x)) ? ' \u2192 ' : ', ') : NONE;
+  if (isPath(v)) return v.filter(isMove).map(cell).join(' \u2192 ');
+  if (Array.isArray(v)) {
+    if (v.length === 0) return NONE;
+    return v.length > 1 && v.every(isState) ? plural(v.length, 'situation') : v.map(cell).join(v.every((x) => LABEL.test(x)) ? ' \u2192 ' : ', ');
+  }
+  if (isMove(v)) return cell(v.properties.label ?? v.type);
+  if (isNode(v)) return pretty(String(v.properties.room ?? v.properties.name ?? v.properties.id ?? v.labels[0]));
   if (typeof v === 'object') return JSON.stringify(v);
   return LABEL.test(v) ? stepText(v) : String(v); // a move in the words of the page
-};
+}
 
 // The colours behind the question field; a last empty line needs a character to take up its height.
 function paintQuestion() {
@@ -244,8 +256,9 @@ function renderAnswer({ rows, ms }) {
     ui.askOut.append(line('th', columns), ...rows.slice(0, ASK_ROWS).map((r) => line('td', columns.map((c) => cell(r[c])))));
     ui.askBox.hidden = false;
   }
-  const way = rows.find((r) => Array.isArray(r.states))?.states;
-  const ids = way ?? rows.flatMap((r) => r.state ?? []);
+  const values = rows.flatMap((r) => Object.values(r));
+  const way = values.find(isPath)?.filter(isState).map((v) => v.properties.id) ?? rows.find((r) => Array.isArray(r.states))?.states;
+  const ids = way ?? [...rows.flatMap((r) => r.state ?? []), ...values.flat().filter(isState).map((v) => v.properties.id)];
   app.graph.answer(ids.filter((id) => Number.isInteger(id)), way !== undefined);
 }
 
@@ -773,7 +786,7 @@ async function start() {
       const o = el('option', q.text);
       o.value = String(i);
       return o;
-    }));
+    }), Object.assign(el('option', 'a question of your own'), { value: '', hidden: true, disabled: true }));
     setQuestion(QUESTIONS[0].query);
     const first = index.levels[0];
     // only a picture: if it fails, the level itself is loaded below all the same
@@ -819,8 +832,15 @@ ui.walkthrough.addEventListener('click', () => act(async () => {
   renderReport();
   if (fresh) await show(app.game);
 }));
-ui.askPick.addEventListener('change', () => setQuestion(QUESTIONS[Number(ui.askPick.value)].query));
-ui.askText.addEventListener('input', paintQuestion);
+ui.askPick.addEventListener('change', () => {
+  clearAnswer();
+  setQuestion(QUESTIONS[Number(ui.askPick.value)].query);
+});
+ui.askText.addEventListener('input', () => {
+  const i = QUESTIONS.findIndex((q) => q.query === ui.askText.value);
+  ui.askPick.value = i < 0 ? '' : String(i);
+  paintQuestion();
+});
 ui.askText.addEventListener('scroll', paintQuestion);
 ui.askRun.addEventListener('click', () => act(ask));
 ui.askText.addEventListener('keydown', (ev) => {

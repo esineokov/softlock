@@ -74,14 +74,15 @@ test('the example questions run on every named level; the first three answer on 
   engine.load(graph('levels-broken', 'other-m-sector-3'));
   engine.check();
   const [far] = engine.ask(QUESTIONS[2].query).rows;
-  assert.deepEqual([far.situations, far.rooms, far.state.length], [15, 6, 15]);
+  assert.deepEqual([far.rooms, far.situations.length, far.situations.every((x) => x.kind === 'node' && x.labels.includes('State'))], [6, 15, true]);
   const [way] = engine.ask(QUESTIONS[1].query).rows;
-  assert.equal(way.way.length, 6);
-  assert.equal(way.states.length, 8);
+  assert.deepEqual(way.p.map((x) => x.kind), Array.from({ length: 15 }, (_, i) => (i % 2 ? 'relationship' : 'node')), 'a path: 8 states and 7 moves in turn');
 });
 
 test('the columns of an answer stand in the order of RETURN', () => {
-  assert.deepEqual(inAskedOrder(['fatal_move', 'rooms', 'situations', 'state'], QUESTIONS[2].query), ['fatal_move', 'situations', 'rooms', 'state']);
+  assert.deepEqual(inAskedOrder(['rooms', 'fatal_move', 'situations'], QUESTIONS[2].query), ['fatal_move', 'rooms', 'situations']);
+  assert.deepEqual(inAskedOrder(['fatal_move', 'p'], 'MATCH p = (a)-->(b) RETURN p, a.x AS fatal_move'), ['p', 'fatal_move']);
+  assert.deepEqual(inAskedOrder(['b', 'count(*)'], 'MATCH (b) RETURN count(*), b'), ['count(*)', 'b']);
   assert.deepEqual(inAskedOrder(['exit', 'must_be_absent', 'needs'], QUESTIONS[3].query), ['exit', 'needs', 'must_be_absent']);
   assert.deepEqual(inAskedOrder(['a.id', 'b.id'], 'MATCH (a)-->(b) return b.id, a.id order by a.id'), ['b.id', 'a.id']);
 });
@@ -93,6 +94,8 @@ test('the questions about traps are asked by paths, in the words of the definiti
   assert.deepEqual(queryParts(QUESTIONS[0].query).map(([, kind]) => kind).filter(Boolean), ['safe', 'doom']);
   assert.equal(queryParts(QUESTIONS[0].query).map(([part]) => part).join(''), QUESTIONS[0].query);
   assert.deepEqual(queryParts('MATCH (s) RETURN s'), [['MATCH (s) RETURN s', null]]);
+  assert.deepEqual(queryParts(QUESTIONS[1].query).filter(([, kind]) => kind).map(([part, kind]) => [part.split(' ')[0], kind]), [['EXISTS', 'safe'], ['NOT', 'doom'], ['MATCH', 'more']]);
+  assert.equal(queryParts(QUESTIONS[1].query).map(([part]) => part).join(''), QUESTIONS[1].query);
 });
 
 test('moves from the start state', async () => {
