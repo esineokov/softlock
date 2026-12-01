@@ -231,6 +231,8 @@ async function main() {
     startLog = await logCount();
     check(startLog > 0, 'the query log lists the queries of the first load');
     check(await hero() === 'kitchen', `the hero stands in the kitchen (got ${await hero()})`);
+    check(await count('#map .hero .h-cloak-trim') === 1 && await count('#map #dg-stone-light') === 1,
+      'the dungeon renders the traveller and room lighting');
     check(await ev(`document.querySelectorAll('#map .trap, #map .mist.on, #map .trap-mark.on, #map .fatal-sign, #map .dead, #map .doom').length`) === 0
       && await ev(`document.querySelector('#banner').hidden`), 'nothing about traps is drawn before the check');
     await snap('okd-start', BOTH);

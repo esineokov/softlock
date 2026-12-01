@@ -9,7 +9,8 @@ const NS = 'http://www.w3.org/2000/svg';
 const NONE = '—';
 // Name plates are 12 px on the canvas: at MIN_SCALE they are still 10 px on screen.
 const MIN_SCALE = 0.84, SPILL = 4000;
-const FLOOR = ['#807a6b', '#777163', '#6f6a5d', '#86806f'];
+const FLOOR = ['#77705c', '#6a6454', '#59574c', '#857b65'];
+const GARDEN_FLOOR = ['#5b6350', '#4c584a', '#414d41', '#667258'];
 const OUTLINE = '#15110a';
 
 function s(tag, attrs = {}, ...kids) {
@@ -106,13 +107,19 @@ function defs() {
   const grad = (id, stops, attrs = {}) => s('radialGradient', { id, ...attrs },
     ...stops.map(([offset, color, opacity]) => s('stop', { offset, 'stop-color': color, 'stop-opacity': opacity })));
   const rock = s('pattern', { id: 'dg-rock', width: 96, height: 96, patternUnits: 'userSpaceOnUse' },
-    s('rect', { width: 96, height: 96, fill: '#16181f' }),
-    ...[[12, 18, 9, 5], [58, 10, 12, 6], [80, 52, 8, 5], [30, 62, 14, 7], [66, 84, 10, 5], [8, 88, 7, 4]]
-      .map(([cx, cy, rx, ry], i) => s('ellipse', { cx, cy, rx, ry, fill: i % 2 ? '#1c1f28' : '#111319' })),
-    ...[[40, 30], [88, 20], [20, 44], [52, 50], [74, 70], [44, 90]].map(([cx, cy]) => s('circle', { cx, cy, r: 1.2, fill: '#262a35' })));
+    s('rect', { width: 96, height: 96, fill: '#1b1b16' }),
+    s('path', { d: 'M0 24h96 M0 72h96 M24 0v96 M72 0v96', fill: 'none', stroke: '#84765a', 'stroke-opacity': 0.13, 'stroke-width': 0.6 }),
+    ...[[24, 24], [72, 72]].map(([x, y]) => s('path', {
+      d: 'M-3 0H3 M0-3V3', transform: at(x, y), fill: 'none', stroke: '#9e8960', 'stroke-opacity': 0.26, 'stroke-width': 0.7,
+    })));
   return s('defs', {},
     rock,
-    grad('dg-glow', [[0, '#ffd27a', 0.5], [0.45, '#ffb347', 0.2], [1, '#ffb347', 0]]),
+    grad('dg-glow', [[0, '#ffdc94', 0.7], [0.48, '#ffb045', 0.28], [1, '#ffb045', 0]]),
+    grad('dg-stone-light', [[0, '#ffe6ad', 0.16], [1, '#000', 0.14]], { cx: '44%', cy: '32%', r: '75%' }),
+    s('linearGradient', { id: 'dg-cloak', x2: 1, y2: 1 },
+      s('stop', { offset: 0, 'stop-color': '#87c1c6' }),
+      s('stop', { offset: 0.52, 'stop-color': '#417985' }),
+      s('stop', { offset: 1, 'stop-color': '#24424d' })),
     grad('dg-doom', [[0, '#ff4d3d', 0.55], [0.5, '#d22b1e', 0.25], [1, '#d22b1e', 0]]),
     grad('dg-sun', [[0, '#fff7c2', 0.95], [0.4, '#ffe27a', 0.5], [1, '#ffe27a', 0]]),
     grad('dg-mist', [[0, '#ff3b2f', 0.5], [0.7, '#c51d14', 0.34], [1, '#8d0f0a', 0.42]]),
@@ -174,6 +181,7 @@ function drawRoom(r) {
   const g = s('g', { class: `room${r.goal ? ' goal' : ''}${r.start ? ' start' : ''}`, 'data-room': r.name });
   const title = s('title');
   const { inner } = r;
+  const floor = r.goal ? GARDEN_FLOOR : FLOOR;
   g.append(title,
     s('rect', { class: 'r-drop', x: r.x - 2, y: r.y + 3, width: r.w + 4, height: r.h + 4, rx: 4 }),
     s('rect', { class: 'r-wall', x: r.x, y: r.y, width: r.w, height: r.h, rx: 3 }),
@@ -183,9 +191,9 @@ function drawRoom(r) {
   let bricks = `M${r.x + 2},${r.y + 9.5} H${r.x + r.w - 2}`;
   for (let x = r.x + 14, i = 0; x < r.x + r.w - 6; x += 14, i++) bricks += ` M${x},${r.y + (i % 2 ? 4 : 9.5)} v${i % 2 ? 5.5 : 5}`;
   g.append(s('path', { class: 'r-bricks', d: bricks }));
-  g.append(s('rect', { x: inner.x, y: inner.y, width: inner.w, height: inner.h, fill: FLOOR[2] }));
+  g.append(s('rect', { x: inner.x, y: inner.y, width: inner.w, height: inner.h, fill: floor[2] }));
   for (const t of r.tiles) {
-    g.append(s('rect', { class: 'r-tile', x: n1(t.x + 0.6), y: n1(t.y + 0.6), width: n1(t.w - 1.2), height: n1(t.h - 1.2), rx: 1.5, fill: FLOOR[t.shade] }));
+    g.append(s('rect', { class: 'r-tile', x: n1(t.x + 0.6), y: n1(t.y + 0.6), width: n1(t.w - 1.2), height: n1(t.h - 1.2), rx: 1.5, fill: floor[t.shade] }));
   }
   // wear: a crack across some of the lighter tiles
   r.tiles.forEach((t, i) => {
@@ -193,10 +201,11 @@ function drawRoom(r) {
     const x = t.x + t.w * 0.25, y = t.y + t.h * 0.3;
     g.append(s('path', { class: 'r-crack', d: `M${n1(x)},${n1(y)} l${n1(t.w * 0.2)},${n1(t.h * 0.22)} l${n1(t.w * 0.05)},${n1(t.h * 0.28)} m${n1(-t.w * 0.05)},${n1(-t.h * 0.28)} l${n1(t.w * 0.3)},${n1(t.h * 0.05)}` }));
   });
-  g.append(s('rect', { x: inner.x, y: inner.y, width: inner.w, height: 12, fill: 'url(#dg-shade)' }));
+  g.append(s('rect', { x: inner.x, y: inner.y, width: inner.w, height: inner.h, fill: 'url(#dg-stone-light)' }),
+    s('rect', { x: inner.x, y: inner.y, width: inner.w, height: 12, fill: 'url(#dg-shade)' }));
   // two torches on the far wall, and their light on the floor
   [r.x + 30, r.x + r.w - 30].forEach((x, i) => {
-    g.append(s('ellipse', { class: 'torch-light', cx: x, cy: inner.y + 5, rx: 30, ry: 21, fill: 'url(#dg-glow)' }),
+    g.append(s('ellipse', { class: 'torch-light', cx: x, cy: inner.y + 6, rx: 42, ry: 32, fill: 'url(#dg-glow)' }),
       s('rect', { class: 'torch-arm', x: x - 1.6, y: r.y + 6.5, width: 3.2, height: 6.5, rx: 1 }),
       s('g', { class: `torch-flame${i ? ' b' : ''}`, transform: at(x, r.y + 6.5) },
         s('path', { d: 'M0,-6.5 Q4,-1.5 0,2 Q-4,-1.5 0,-6.5 Z' }), s('path', { class: 'core', d: 'M0,-3.2 Q1.8,-0.6 0,1.2 Q-1.8,-0.6 0,-3.2 Z' })));
@@ -372,6 +381,8 @@ function drawHero() {
     s('ellipse', { class: 'h-foot b', cx: 4.5, cy: -1.5, rx: 3.6, ry: 2.4 }),
     s('path', { class: 'h-cloak', d: 'M-10.5,-4 Q-12.5,-17 -7,-24 L7,-24 Q12.5,-17 10.5,-4 Q0,0.5 -10.5,-4 Z' }),
     s('path', { class: 'h-fold', d: 'M-3,-21 Q-5,-12 -4,-3.5 M4.5,-20 Q6,-12 4.5,-3.5' }),
+    s('path', { class: 'h-cloak-trim', d: 'M-9.6,-6.8 Q0,-3 9.7,-6.8 M-8,-22 Q0,-17 8,-22' }),
+    s('circle', { class: 'h-clasp', cx: 2, cy: -19.2, r: 1.6 }),
     s('path', { class: 'h-arm', d: 'M7,-19 Q13,-18 14.5,-13.5' }),
     s('g', { class: 'h-lamp', transform: 'translate(14.5 -8)' },
       s('circle', { class: 'h-flame-glow', r: 9 }),

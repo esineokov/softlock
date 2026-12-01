@@ -65,10 +65,10 @@ try {
 
   const style = (css) => `(() => { const st = document.createElement('style'); st.textContent = ${JSON.stringify(css)}; document.head.append(st); })()`;
   const BARE = style('html { scrollbar-width: none }');
-  for (const [level, height] of [['one-key-two-doors', 960], ['other-m-sector-3', 960], ['zork-1-egg', 1330]]) {
+  for (const [level, height] of [['one-key-two-doors', 1120], ['other-m-sector-3', 1170], ['zork-1-egg', 1450]]) {
     await size(1440, height);
     await open();
-    await ev(BARE);
+    await ev(style('html { scrollbar-width: none } #map { max-height: max(var(--scene-min-h, 0px), 440px) }'));
     await trapped(level);
     await shoot(`docs/page-${level}.png`, 1440, height);
   }
@@ -76,8 +76,8 @@ try {
   await size(1200, 630);
   await open();
   await ev(BARE);
-  await ev(style('.level-bar, .links, .legend, #graph-note, .choices, .side > .row, .checks > .row, #query, #log, footer, .play, #status { display: none !important } '
-    + '.top { margin-bottom: 12px } .checks { border: 0; padding: 0 } #map { max-height: 300px !important }'));
+  await ev(style('.intro, .level-bar, .links, .legend, #graph-note, #graph-what, .choices, .side > h2, .side > .row, .checks > h3, .checks > .row, #query, #log, footer, .play, .fix-replay, #status { display: none !important } '
+    + '.top { margin-bottom: 12px } .checks { border: 0; padding: 0 } #map { max-height: 285px !important }'));
   await trapped('one-key-two-doors');
   await shoot('web/preview.png', 1200, 630);
 } finally {

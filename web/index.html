@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#12141b">
+<meta name="theme-color" content="#131411">
 <title>SoftLock: can the player get stuck?</title>
 <meta name="description" content="Play a small dungeon, then let a graph database check every situation the player can reach: one Cypher query names the move after which the level cannot be won.">
 <!-- For link previews only: absolute addresses of the published page; the page itself loads nothing from them. -->
@@ -21,13 +21,18 @@
 </head>
 <body>
 <header class="top">
-  <h1>SoftLock</h1>
-  <p class="tagline">Get to the star. Can you get stuck for good? Play, then let the graph answer.</p>
+  <h1><span class="brand-mark" aria-hidden="true"></span>SoftLock</h1>
   <nav class="links" aria-label="Project">
+    <a href="#graph-title">State graph</a>
     <a href="https://github.com/esineokov/softlock">Source and docs</a>
     <a href="https://github.com/relatedb/relate">What is Relate?</a>
   </nav>
 </header>
+
+<section class="intro" aria-labelledby="intro-title">
+  <h2 id="intro-title">Can you still win?</h2>
+  <p class="tagline">Reach the star. Then check which move could leave you with no way to win.</p>
+</section>
 
 <div class="level-bar">
   <div class="pick">
@@ -64,18 +69,19 @@
 
   <ul id="legend" class="legend" aria-label="What is on the map"></ul>
 
-  <section class="side" aria-label="Play">
+  <section class="side" aria-labelledby="choices-title">
+    <h2 id="choices-title">Your next move</h2>
     <p id="status" data-kind="loading" aria-live="polite" tabindex="-1">Loading Relate…</p>
     <p id="where" class="sr-only" aria-live="polite"></p>
-    <section class="choices" aria-labelledby="choices-title">
-      <h2 id="choices-title">What can you do?</h2>
+    <div class="choices">
       <div id="moves"></div>
-    </section>
+    </div>
     <div class="row">
       <button type="button" id="undo" disabled>Undo</button>
       <button type="button" id="restart" disabled>Restart</button>
     </div>
     <section class="checks" aria-label="Check the level">
+      <h3>Level check</h3>
       <div class="row">
         <button type="button" id="check" class="primary" disabled>Check level</button>
         <button type="button" id="walkthrough" disabled>Show walkthrough</button>
@@ -92,10 +98,10 @@
 
   <section class="graph-box" aria-labelledby="graph-title">
     <div class="graph-head">
-      <h2 id="graph-title">Every situation the player can reach</h2>
+      <h2 id="graph-title" tabindex="-1">State graph</h2>
       <p id="graph-count"></p>
     </div>
-    <p id="graph-what">A dot is a situation: the room, the pockets, the open doors. A line is a move. Nodes and relationships in Relate, a graph database.</p>
+    <p id="graph-what">Each node shows a room, its inventory and open doors. Each arrow is a possible move.</p>
     <div class="graph-wrap"><svg id="graph" role="group" aria-label="State graph" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <p id="graph-note"></p>
     <ul id="graph-legend" class="legend" aria-label="What the marks mean"></ul>
