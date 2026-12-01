@@ -22,7 +22,7 @@ RETURN m.label AS fatal_move, p`,
     text: 'Where can a stuck player still walk?',
     query: `${FATAL}
 MATCH ANY SHORTEST (b)-[:MOVE]->*(t:State)
-RETURN m.label AS fatal_move, count(DISTINCT t.room) AS rooms, collect(t) AS situations`,
+RETURN m.label AS fatal_move, count(DISTINCT t.room) AS rooms, collect(DISTINCT t) AS situations`,
   },
   {
     text: 'What does each door need?',

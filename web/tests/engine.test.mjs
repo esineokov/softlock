@@ -75,6 +75,11 @@ test('the example questions run on every named level; the first three answer on 
   engine.check();
   const [far] = engine.ask(QUESTIONS[2].query).rows;
   assert.deepEqual([far.rooms, far.situations.length, far.situations.every((x) => x.kind === 'node' && x.labels.includes('State'))], [6, 15, true]);
+  const zork = await nodeEngine();
+  zork.load(graph('levels-broken', 'zork-1-egg'));
+  const traps = zork.check().traps.length;
+  const [walk] = zork.ask(QUESTIONS[2].query).rows;
+  assert.deepEqual([walk.rooms, walk.situations.length, traps], [16, 32, 32], 'stuck, and every room of the level is open');
   const [way] = engine.ask(QUESTIONS[1].query).rows;
   assert.deepEqual(way.p.map((x) => x.kind), Array.from({ length: 15 }, (_, i) => (i % 2 ? 'relationship' : 'node')), 'a path: 8 states and 7 moves in turn');
 });

@@ -86,6 +86,9 @@ built one-key-two-doors: 10 states -> stores\levels\one-key-two-doors
 built other-m-sector-3: 18 states -> stores\levels\other-m-sector-3
 built the-manor: 353 states -> stores\levels\the-manor
 built the-well: 25 states -> stores\levels\the-well
+built zork-1-dam: 468 states -> stores\levels\zork-1-dam
+built zork-1-egg: 156 states -> stores\levels\zork-1-egg
+built zork-1-hades: 302 states -> stores\levels\zork-1-hades
 ```
 
 Exit codes: `0` clean, `1` a level has a softlock or cannot be won, `2` `INCOMPLETE` or a

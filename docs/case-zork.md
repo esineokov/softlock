@@ -47,7 +47,7 @@ the egg): `OK`, 156 states.
 - Most of the game. Each level has only the rooms and objects its question is about, so a trap that needs
   something outside the level is not found. The three traps above are not undone by anything outside: the
   thief stays dead, the room stays full of water, and there is no second pair of candles.
-- Darkness, fights and chance (the thief also steals), timers (the candles burn down, the leak takes fourteen turns), the
+- Darkness, fights and chance (the thief also steals), timers (the candles burn down, the leak takes a dozen turns or so), the
   carrying limit, and ways to break the egg by force. These add ways to lose, not ways back.
 - The levels say what the rules of the game allow. They were not compared with a running copy of the game.
 
