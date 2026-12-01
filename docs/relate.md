@@ -21,6 +21,8 @@ the graph behind every verdict can be opened and queried by anyone, without runn
 
 The store holds two graphs side by side: the level as written, and the state graph built from it.
 
+![Nodes and relationships of the store](model.svg)
+
 | Node / edge | Properties |
 |---|---|
 | `(:Level)` | `name`, `complete` (bool), `max_states`, `softlock_version`, `inventory` (start inventory: item names, repeated by quantity, sorted; empty list if none) |
