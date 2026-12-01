@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { QUESTIONS } from '../questions.js';
+import { QUERIES } from '../queries.js';
+import { inAskedOrder, queryParts, QUESTIONS } from '../questions.js';
 import { executed, nodeEngine, raw } from './node-engine.mjs';
 
 const graph = (set, name) =>
@@ -72,11 +73,26 @@ test('the example questions run on every named level; the first three answer on 
   const engine = await nodeEngine();
   engine.load(graph('levels-broken', 'other-m-sector-3'));
   engine.check();
-  const [far] = engine.ask(QUESTIONS[0].query).rows;
+  const [far] = engine.ask(QUESTIONS[1].query).rows;
   assert.deepEqual([far.situations, far.rooms, far.state.length], [15, 6, 15]);
-  const [way] = engine.ask(QUESTIONS[1].query).rows;
+  const [way] = engine.ask(QUESTIONS[2].query).rows;
   assert.equal(way.way.length, 7);
   assert.equal(way.states.length, 8);
+});
+
+test('the columns of an answer stand in the order of RETURN', () => {
+  assert.deepEqual(inAskedOrder(['fatal_move', 'rooms', 'situations', 'state'], QUESTIONS[1].query), ['fatal_move', 'situations', 'rooms', 'state']);
+  assert.deepEqual(inAskedOrder(['exit', 'must_be_absent', 'needs'], QUESTIONS[3].query), ['exit', 'needs', 'must_be_absent']);
+  assert.deepEqual(inAskedOrder(['a.id', 'b.id'], 'MATCH (a)-->(b) return b.id, a.id order by a.id'), ['b.id', 'a.id']);
+});
+
+test('the questions about traps are asked by paths, in the words of the definition', () => {
+  const definition = QUERIES.Q_FATAL_PATHS.split('\nRETURN')[0];
+  for (const i of [0, 1]) assert.ok(QUESTIONS[i].query.startsWith(`${definition}\n`), QUESTIONS[i].text);
+  for (const q of QUESTIONS) assert.ok(!q.query.includes('winnable'), q.text);
+  assert.deepEqual(queryParts(QUESTIONS[0].query).map(([, kind]) => kind).filter(Boolean), ['safe', 'doom']);
+  assert.equal(queryParts(QUESTIONS[0].query).map(([part]) => part).join(''), QUESTIONS[0].query);
+  assert.deepEqual(queryParts('MATCH (s) RETURN s'), [['MATCH (s) RETURN s', null]]);
 });
 
 test('moves from the start state', async () => {

@@ -49,7 +49,8 @@ queue order (9 lines) needs 4.4 ms, like Relate; a 5-line text tries simple walk
 ## Why the graph stays in Relate
 
 - A path is a value: one pattern finds it, and the query returns it, counts it or filters it.
-- A new question is a new pattern on the stored graph and needs no new code (two examples below).
+- A new question is a new pattern on the stored graph and needs no new code (two examples below; on the page,
+  type one under `Ask the graph your own question`).
 - The graph is committed next to the level. The Relate CLI, Python or an agent over
   [MCP](agent-questions.md) can query it without running SoftLock, and the page loads it in the browser.
 - The same Cypher text runs in the Python package and in the WebAssembly build; a test

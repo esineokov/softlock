@@ -56,7 +56,7 @@ export async function launch(exe, { tmpRoot, width = 1280, height = 720 }) {
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
     '--disable-background-networking', '--disable-component-update', `--window-size=${width},${height}`,
-    'about:blank',
+    '--disable-gpu', 'about:blank',
   ], { stdio: 'ignore' });
 
   let ws = null;

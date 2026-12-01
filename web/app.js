@@ -8,7 +8,7 @@
 // The other modules are imported dynamically in start(): a failed static import (a missing
 // or broken file) would stop this module before it runs, leaving no message on the page.
 let QUERIES, WASM_BYTES, applyMove, buildScene, createDungeon, createEngine, createGraph, fatalGroups, fatalNote, fatalText, itemsLeft,
-  QUESTIONS, legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
+  QUESTIONS, inAskedOrder, queryParts, legendIcon, legendItems, levelTitle, moveBadge, moveText, newGame, pretty, previewRows, restart, sceneState, stateKind, statusLine,
   stepText, undo, verdictText, walkthroughText, warningLines;
 
 async function modules(files) {
@@ -34,7 +34,7 @@ async function loadModules() {
   ({ stateKind } = states);
   ({ createGraph } = graph);
   ({ previewRows } = preview);
-  ({ QUESTIONS } = questions);
+  ({ QUESTIONS, inAskedOrder, queryParts } = questions);
 }
 
 const WASM = './vendor/relate-wasm/relate_bg.wasm';
@@ -82,6 +82,7 @@ const ui = {
   graphLegend: $('graph-legend'),
   askPick: $('ask-pick'),
   askText: $('ask-text'),
+  askPaint: $('ask-paint'),
   askRun: $('ask-run'),
   askSay: $('ask-say'),
   askBox: document.querySelector('.ask-out'),
@@ -204,6 +205,18 @@ function renderGraphNote(text = null, id = null) {
 const ASK_ROWS = 50;
 const cell = (v) => (v === null || v === undefined ? NONE : Array.isArray(v) ? v.map(cell).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+// The colours behind the question field; a last empty line needs a character to take up its height.
+function paintQuestion() {
+  ui.askPaint.replaceChildren(...painted(ui.askText.value), '\n');
+  ui.askPaint.scrollTop = ui.askText.scrollTop;
+  ui.askPaint.scrollLeft = ui.askText.scrollLeft;
+}
+
+function setQuestion(query) {
+  ui.askText.value = query;
+  paintQuestion();
+}
+
 function clearAnswer() {
   ui.askSay.textContent = '';
   ui.askBox.hidden = true;
@@ -215,7 +228,7 @@ function renderAnswer({ rows, ms }) {
   clearAnswer();
   ui.askSay.textContent = `${plural(rows.length, 'row')} in ${ms.toFixed(1)} ms${rows.length > ASK_ROWS ? `, the first ${ASK_ROWS} are shown` : ''}`;
   if (rows.length === 0) return;
-  const columns = Object.keys(rows[0]).filter((c) => c !== 'state' && c !== 'states');
+  const columns = inAskedOrder(Object.keys(rows[0]), ui.askText.value).filter((c) => c !== 'state' && c !== 'states');
   const line = (tag, values) => {
     const tr = el('tr');
     for (const v of values) tr.append(el(tag, v));
@@ -387,6 +400,8 @@ function renderReport() {
   renderQuery();
 }
 
+const painted = (text) => queryParts(text).map(([part, kind]) => (kind ? el('span', part, `q-${kind}`) : part));
+
 // The definition of a fatal move as the query that ran: its two conditions wear the colours of the
 // graph. A level too large for it shows the query over the marks.
 function renderQuery() {
@@ -394,9 +409,7 @@ function renderQuery() {
   if (!run) return; // an unbeatable level has no winnable state to leave
   ui.queryCaption.textContent = `A path to the goal before the move, none after it. Asked in this tab: ${plural(run.rows, 'row')} in ${run.ms.toFixed(1)} ms`;
   const text = QUERIES[run.name].replace(/ANY SHORTEST /g, 'ANY SHORTEST\n    '); // broken into lines for this narrow column
-  const parts = text.split(/((?:NOT )?EXISTS \{[^]*?\}\) \}|a[.]winnable = true|b[.]winnable IS NULL)/);
-  const colour = (part) => (/^NOT EXISTS|IS NULL$/.test(part) ? 'q-doom' : /^EXISTS|= true$/.test(part) ? 'q-safe' : null);
-  ui.queryText.replaceChildren(...parts.map((part) => (colour(part) ? el('span', part, colour(part)) : part)));
+  ui.queryText.replaceChildren(...painted(text));
   ui.query.hidden = false;
 }
 
@@ -755,7 +768,7 @@ async function start() {
       o.value = String(i);
       return o;
     }));
-    ui.askText.value = QUESTIONS[0].query;
+    setQuestion(QUESTIONS[0].query);
     const first = index.levels[0];
     // only a picture: if it fails, the level itself is loaded below all the same
     await preview(first, defaultVersion(first)).catch(() => app.dungeon.load(null));
@@ -800,7 +813,9 @@ ui.walkthrough.addEventListener('click', () => act(async () => {
   renderReport();
   if (fresh) await show(app.game);
 }));
-ui.askPick.addEventListener('change', () => { ui.askText.value = QUESTIONS[Number(ui.askPick.value)].query; });
+ui.askPick.addEventListener('change', () => setQuestion(QUESTIONS[Number(ui.askPick.value)].query));
+ui.askText.addEventListener('input', paintQuestion);
+ui.askText.addEventListener('scroll', paintQuestion);
 ui.askRun.addEventListener('click', () => act(ask));
 ui.askText.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey)) return;

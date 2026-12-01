@@ -442,10 +442,18 @@ button.move .badge { color: var(--doom-ink); font-size: 13px; white-space: nowra
 #ask[open] > summary { margin-bottom: 10px; }
 .ask-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
 .ask-pick select { color: var(--text); }
-#ask-text {
-  display: block; width: 100%; margin: 8px 0; padding: 9px 11px; resize: vertical; border: 1px solid var(--edge); border-radius: 6px;
-  background: var(--panel); color: var(--text); font: 13.5px/1.5 var(--mono); white-space: pre; overflow-x: auto;
+/* the text is painted behind the field, in the colours of the graph; the field itself shows the caret */
+.ask-edit { position: relative; margin: 8px 0; background: var(--panel); border-radius: 6px; }
+#ask-text, #ask-paint {
+  box-sizing: border-box; margin: 0; padding: 9px 11px; border: 1px solid transparent; border-radius: 6px;
+  font: 13.5px/1.5 var(--mono); letter-spacing: 0; tab-size: 2; white-space: pre;
 }
+#ask-paint { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--text); background: none; }
+#ask-paint .q-safe { color: var(--safe-ink); }
+#ask-paint .q-doom { color: var(--doom-ink); }
+#ask-text { position: relative; display: block; width: 100%; resize: vertical; overflow: auto; border-color: var(--edge); background: transparent; color: transparent; caret-color: var(--torch); }
+#ask-text::selection { background: rgb(143 176 255 / 35%); color: transparent; }
+@media (forced-colors: active) { #ask-paint { display: none; } #ask-text { color: CanvasText; } }
 #ask .row { align-items: center; }
 #ask-say { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .ask-out { margin-top: 10px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
