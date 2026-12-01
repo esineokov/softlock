@@ -13,17 +13,16 @@ export const QUESTIONS = Object.freeze([
 RETURN m.label AS fatal_move`,
   },
   {
+    text: 'How does the player get there?',
+    query: `${FATAL}
+MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(a)
+RETURN m.label AS fatal_move, [x IN relationships(p) | x.label] AS way, [x IN nodes(p) | x.id] + b.id AS states`,
+  },
+  {
     text: 'Where can a stuck player still walk?',
     query: `${FATAL}
 MATCH ANY SHORTEST (b)-[:MOVE]->*(t:State)
 RETURN m.label AS fatal_move, count(t) AS situations, count(DISTINCT t.room) AS rooms, collect(t.id) AS state`,
-  },
-  {
-    text: 'The shortest way into a trap',
-    query: `MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(t:State)
-WHERE NOT EXISTS { MATCH ANY SHORTEST (t)-[:MOVE]->*(:State {goal: true}) }
-RETURN [m IN relationships(p) | m.label] AS way, [n IN nodes(p) | n.id] AS states
-ORDER BY size(way) LIMIT 1`,
   },
   {
     text: 'What does each door need?',

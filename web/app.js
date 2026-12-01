@@ -203,7 +203,13 @@ function renderGraphNote(text = null, id = null) {
 // The answer to a typed question: a table, and on the graph the states it names in a column `state`
 // (ids or lists of ids) or `states` (a way, in order).
 const ASK_ROWS = 50;
-const cell = (v) => (v === null || v === undefined ? NONE : Array.isArray(v) ? v.map(cell).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const LABEL = /^(?:go|open|take|do) \S/;
+const cell = (v) => {
+  if (v === null || v === undefined) return NONE;
+  if (Array.isArray(v)) return v.length ? v.map(cell).join(v.every((x) => LABEL.test(x)) ? ' \u2192 ' : ', ') : NONE;
+  if (typeof v === 'object') return JSON.stringify(v);
+  return LABEL.test(v) ? stepText(v) : String(v); // a move in the words of the page
+};
 
 // The colours behind the question field; a last empty line needs a character to take up its height.
 function paintQuestion() {

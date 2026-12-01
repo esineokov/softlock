@@ -538,11 +538,11 @@ async function main() {
       return p.textContent.trim() === t.value && p.querySelector('.q-safe').textContent.startsWith('EXISTS') && p.querySelector('.q-doom').textContent.startsWith('NOT EXISTS')
         && p.offsetWidth === t.offsetWidth && p.offsetHeight === t.offsetHeight && getComputedStyle(p).font === getComputedStyle(t).font; })()`), 'the question is painted behind the field, in step with it');
     await press('#ask-run');
-    check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('go next_room->ice_beam_room#2'), `the first example names the fatal move (got '${await text('#ask-say')}')`);
-    await example(1);
+    check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('Go from next room to ice beam room (way 2)'), `the first example names the fatal move (got '${await text('#ask-say')}')`);
+    await example(2);
     await press('#ask-run');
     check((await text('#ask-say')).startsWith('1 row in') && (await text('#ask-out')).includes('15') && (await marks('.answer')).length === 15,
-      `the second example marks the 15 situations (got '${await text('#ask-say')}', ${(await marks('.answer')).length})`);
+      `the third example marks the 15 situations (got '${await text('#ask-say')}', ${(await marks('.answer')).length})`);
     const askFor = async (query) => {
       await ev(`document.querySelector('#ask-text').value = ${JSON.stringify(query)}`);
       await press('#ask-run');
@@ -553,9 +553,9 @@ async function main() {
     check((await askFor('MATCH (s:State')).startsWith('Relate says:') && (await marks('.answer')).length === 0, 'a mistake is told, not shown as an error of the page');
     check((await askFor('MATCH (s:State) SET s.goal = true')).includes('SET is not allowed'), 'the box only asks');
     check(await text('#error') === '' && (await marks('')).length === 35, 'and the graph is as it was');
-    await example(2);
+    await example(1);
     await press('#ask-run');
-    check(await count('#graph .g-link.answer') === 7 && (await text('#ask-out')).includes('do battle_space_pirates'), 'a way is shown as a way: 7 moves');
+    check(await count('#graph .g-link.answer') === 7 && (await text('#ask-out')).includes('Battle space pirates \u2192 Go from ice beam room'), 'a way is shown as a way: 7 moves');
     // check 7: the manor
     await ev(`(() => { const s = document.querySelector('#level'); s.value = 'the-manor';
       s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
