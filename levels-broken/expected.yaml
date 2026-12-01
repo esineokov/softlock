@@ -3,3 +3,6 @@ one-key-two-doors: {verdict: SOFTLOCK, fatal_moves: ["open kitchen->cellar"]}
 the-manor: {verdict: SOFTLOCK, fatal_moves: ["open hall->cellar"]}
 the-well: {verdict: SOFTLOCK, fatal_moves: ["go yard->well_bottom"]}
 other-m-sector-3: {verdict: SOFTLOCK, fatal_moves: ["go next_room->ice_beam_room#2"]}
+zork-1-egg: {verdict: SOFTLOCK, fatal_moves: ["do kill_the_thief"]}
+zork-1-dam: {verdict: SOFTLOCK, fatal_moves: ["do wait_while_the_water_rises"]}
+zork-1-hades: {verdict: SOFTLOCK, fatal_moves: ["do light_the_candles_with_the_torch"]}

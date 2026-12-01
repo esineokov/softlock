@@ -52,6 +52,34 @@ const SYMBOLS = {
     s('rect', { x: -1.5, y: -2.5, width: 3, height: 8, rx: 1.2, fill: '#fff6c9' }),
     s('rect', { x: -5.5, y: -6.5, width: 11, height: 3, rx: 1, fill: '#3b3327', stroke: OUTLINE, 'stroke-width': 1 }),
     s('rect', { x: -5.5, y: 6.5, width: 11, height: 3, rx: 1, fill: '#3b3327', stroke: OUTLINE, 'stroke-width': 1 })],
+  sword: () => [s('g', { transform: 'rotate(40)', 'stroke-linejoin': 'round' },
+    s('path', { d: 'M-2,3 L-2,-9 L0,-12 L2,-9 L2,3 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.3 }),
+    s('rect', { x: -6, y: 2.5, width: 12, height: 2.8, rx: 1, fill: '#d9a441', stroke: OUTLINE, 'stroke-width': 1.1 }),
+    s('rect', { x: -1.5, y: 5, width: 3, height: 5.5, rx: 1, fill: '#6b4a2c', stroke: OUTLINE, 'stroke-width': 1.1 }))],
+  egg: () => [
+    s('path', { d: 'M0,-10 C6,-9 8,0 7,4.5 C5.5,10 -5.5,10 -7,4.5 C-8,0 -6,-9 0,-10 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4 }),
+    s('path', { d: 'M-6.8,0 Q0,3.2 6.8,0 M-5.2,-5 Q0,-2.4 5.2,-5', fill: 'none', stroke: '#b5852f', 'stroke-width': 1.3 }),
+    ...[[0, 1.6, '#e2574c'], [-4, 0.7, '#5fb7d8'], [4, 0.7, '#6fdc8c'], [0, -3.7, '#b48be0']].map(([cx, cy, fill]) => s('circle', { cx, cy, r: 1.5, fill, stroke: OUTLINE, 'stroke-width': 0.6 }))],
+  candles: () => [[-4, 0], [4, 2.5]].map(([x, y]) => s('g', { transform: `translate(${x} ${y})` },
+    s('rect', { x: -2.2, y: -4, width: 4.4, height: 11, rx: 1, fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.1 }),
+    s('path', { d: 'M0,-4.4 C-2.4,-7 -0.6,-8.6 0,-11 C0.8,-8.6 2.4,-7 0,-4.4 Z', fill: '#ffb454', stroke: OUTLINE, 'stroke-width': 0.8 }))),
+  bell: () => [
+    s('path', { d: 'M-8,5.5 C-5.5,3 -6,-7 0,-8.5 C6,-7 5.5,3 8,5.5 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
+    s('circle', { cx: 0, cy: 7.4, r: 2, fill: '#7a5a1c', stroke: OUTLINE, 'stroke-width': 1 }), s('circle', { cx: 0, cy: -9.4, r: 1.5, fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1 })],
+  match: () => [
+    s('rect', { x: -7, y: -3, width: 14, height: 11, rx: 1, fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.3 }), s('rect', { x: -7, y: 4, width: 14, height: 2.4, fill: '#4a2a20' }),
+    ...[-4, 0, 4].map((x) => s('g', {}, s('rect', { x: x - 0.8, y: -8, width: 1.6, height: 5.4, fill: '#f0e2c0' }), s('circle', { cx: x, cy: -8.6, r: 1.6, fill: '#d8433a' })))],
+  book: () => [
+    s('rect', { x: -7, y: -9, width: 14, height: 18, rx: 1.6, fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4 }), s('rect', { x: -7, y: -9, width: 3.2, height: 18, rx: 1.4, fill: '#2d3350' }),
+    s('path', { d: 'M1.6,-4.5 V3.5 M-1.6,-1.6 H4.8', fill: 'none', stroke: '#f3e6c8', 'stroke-width': 1.6, 'stroke-linecap': 'round' })],
+  tool: () => [s('g', { transform: 'rotate(42)' },
+    s('path', { d: 'M-2,10 L-2,-3 A5.4,5.4 0 0 1 -4.4,-10 L-2,-7 L2,-7 L4.4,-10 A5.4,5.4 0 0 1 2,-3 L2,10 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.3, 'stroke-linejoin': 'round' }))],
+  chest: () => [
+    s('path', { d: 'M-9,-1 L-9,-4 Q0,-12 9,-4 L9,-1 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
+    s('rect', { x: -9, y: -1, width: 18, height: 9.5, rx: 1, fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4 }),
+    s('rect', { x: -2, y: -3, width: 4, height: 5, rx: 0.8, fill: '#ffd86b', stroke: OUTLINE, 'stroke-width': 1 })],
+  coal: () => [[-4, 3, 5], [4, 3.4, 4.6], [0, -3, 5]].map(([x, y, r]) => s('polygon', { points: [0, 1, 2, 3, 4, 5].map((k) => `${(x + r * Math.cos(k * 1.05 + r)).toFixed(1)},${(y + r * Math.sin(k * 1.05 + r)).toFixed(1)}`).join(' '),
+    fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.3, 'stroke-linejoin': 'round' })),
   pouch: () => [
     s('path', { d: 'M-6,-3 Q-10,8 0,9.5 Q10,8 6,-3 Q0,-1 -6,-3 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
     s('path', { d: 'M-4.2,-3 L-6,-8.5 Q0,-6.5 6,-8.5 L4.2,-3 Z', fill: 'currentColor', stroke: OUTLINE, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
@@ -125,6 +153,7 @@ const LEGEND = {
   pedestal: () => [
     s('g', { transform: 'translate(0 1.5)' }, s('polygon', { points: '-10,6 -12,0 -8,-7 8,-7 12,0 10,6', fill: '#4c5163', ...EDGE }),
       s('polygon', { points: '-8,-3 -6,-9 6,-9 8,-3 5,1 -5,1', fill: '#727990', ...EDGE }), s('circle', { cx: 0, cy: -4.5, r: 2.4, fill: '#7fd1e8' }))],
+  foe: () => [s('g', { transform: 'translate(0 4) scale(0.72)' }, ...foe())],
   door: (scene) => {
     const doors = scene?.passages.flatMap((p) => p.doors) ?? [];
     const { icon: name, tint } = doors.find((d) => d.icon) ?? (doors.length ? { icon: 'rune', tint: '#c9d2e6' } : { icon: 'key', tint: '#f2c14e' });
@@ -308,6 +337,14 @@ function drawItem(it) {
   return g;
 }
 
+// Someone in the way: a dark hooded figure with red eyes. Origin: between the feet.
+const foe = () => [
+  s('path', { d: 'M-9,5 Q-11,-8 -5.5,-14 L5.5,-14 Q11,-8 9,5 Q0,8.5 -9,5 Z', fill: '#463a57', stroke: OUTLINE, 'stroke-width': 1.3 }),
+  s('path', { d: 'M-2.5,-11 Q-4,-4 -3,5 M4,-10 Q5,-4 4.5,4', fill: 'none', stroke: '#2c2438', 'stroke-width': 1.2 }),
+  s('circle', { cx: 0, cy: -16.5, r: 7.6, fill: '#5a4a70', stroke: OUTLINE, 'stroke-width': 1.3 }),
+  s('ellipse', { cx: -1.2, cy: -15.8, rx: 4.9, ry: 5.1, fill: '#15111c' }),
+  s('circle', { cx: -3.2, cy: -16.4, r: 1.2, fill: '#ff6a5c' }), s('circle', { cx: 0.6, cy: -16.4, r: 1.2, fill: '#ff6a5c' })];
+
 function drawAction(a) {
   const g = s('g', { class: `action ${a.kind}`, 'data-action': a.id, 'data-room': a.room, transform: at(a.x, a.y) });
   g.append(s('title', {}, `${pretty(a.id)} in ${pretty(a.room)}`), s('circle', { class: 'halo', r: 17, cy: -4 }), s('ellipse', { class: 'shadow', cx: 0, cy: 6, rx: 12, ry: 3.4 }));
@@ -315,6 +352,8 @@ function drawAction(a) {
     g.append(s('rect', { class: 'lv-base', x: -11, y: -1, width: 22, height: 8, rx: 2.5 }),
       s('rect', { class: 'lv-slot', x: -6.5, y: 0.8, width: 13, height: 2.6, rx: 1.3 }),
       s('g', { class: 'lv-arm' }, s('path', { d: 'M0,2 L0,-15' }), s('circle', { cx: 0, cy: -16, r: 3.6 })));
+  } else if (a.kind === 'foe') {
+    g.append(s('g', { class: 'foe-body' }, ...foe()));
   } else {
     g.append(s('polygon', { class: 'pd-base', points: '-10,6 -12,0 -8,-7 8,-7 12,0 10,6' }),
       s('polygon', { class: 'pd-top', points: '-8,-3 -6,-9 6,-9 8,-3 5,1 -5,1' }),

@@ -15,7 +15,7 @@ from softlock.report import fatal_groups
 from softlock.store import build_store
 
 LEVELS = [p.as_posix() for d in ("levels", "levels-broken") for p in sorted(Path(d).glob("*.yaml"))
-          if p.stem != "expected"]
+          if p.stem != "expected" and not p.stem.startswith("zork-1")]  # `picture` is made for small levels
 BROKEN = [p for p in LEVELS if p.startswith("levels-broken")]
 
 

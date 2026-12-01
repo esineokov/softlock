@@ -217,6 +217,8 @@ main {
 #map .pd-top { fill: #727990; stroke: #15110a; stroke-width: 1; }
 #map .pd-rune { fill: #7fd1e8; animation: dg-breathe 2.6s ease-in-out infinite; }
 #map .action.used .pd-rune { fill: #fff; }
+#map .foe-body { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 0.4s ease-in, opacity 0.4s; }
+#map .action.on .foe-body { transform: rotate(84deg); opacity: 0.4; }
 
 /* the hero */
 #map .h-shadow { fill: #000; opacity: 0.45; }

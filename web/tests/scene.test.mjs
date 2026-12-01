@@ -313,7 +313,8 @@ test('legendItems: only what the scene has, in order; a trap only when one is ma
   assert.deepEqual(legendItems(manor, { checked: true, marked: true }).at(-1), { icon: 'trap', text: 'leads into a trap' });
   assert.equal(icons(manor, { checked: true, marked: false }).includes('trap'), false);
   assert.equal(icons(manor, { checked: false, marked: true }).includes('trap'), false);
-  assert.deepEqual(icons(buildScene(inputOf(read('levels/other-m-sector-3')))), ['goal', 'walk', 'lever', 'door', 'drop']);
+  assert.deepEqual(icons(buildScene(inputOf(read('levels/other-m-sector-3')))), ['goal', 'walk', 'foe', 'door', 'drop']);
+  assert.deepEqual(icons(buildScene(inputOf(read('levels/zork-1-egg')))), ['goal', 'walk', 'item', 'lever', 'pedestal', 'foe', 'door', 'drop']);
   assert.deepEqual(icons(tiny([exit('a->b', 'a', 'b'), exit('b->a', 'b', 'a')])), ['goal', 'walk']);
   const bare = (over) => buildScene({ layout: { a: [0, 0] }, rooms: ['a'], goalRoom: null, startRoom: 'a', items: [], actions: [], exits: [], ...over });
   assert.deepEqual(icons(bare({})), []);

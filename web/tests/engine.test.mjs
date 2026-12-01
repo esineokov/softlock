@@ -60,7 +60,7 @@ test('ask runs a question as it is and refuses to change the graph', async () =>
 
 test('the example questions run on every named level; the first three answer on the broken ones', async () => {
   for (const set of ['levels', 'levels-broken']) {
-    for (const name of ['one-key-two-doors', 'other-m-sector-3', 'the-well', 'the-manor']) {
+    for (const name of ['one-key-two-doors', 'other-m-sector-3', 'the-well', 'the-manor', 'zork-1-egg', 'zork-1-hades']) {
       const engine = await nodeEngine();
       engine.load(graph(set, name));
       engine.check();

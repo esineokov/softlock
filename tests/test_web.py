@@ -107,7 +107,7 @@ def test_committed_site_is_up_to_date(monkeypatch):
 def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
     out = tmp_path / "site"
     assert main(["web", "--out", str(out)]) == 0
-    assert "wrote 40 files to" in capsys.readouterr().out
+    assert "wrote 46 files to" in capsys.readouterr().out
     assert main(["web", "--out", str(out), "--check"]) == 0
     assert capsys.readouterr().out.strip() == "web: up to date"
 
@@ -126,7 +126,7 @@ def test_web_writes_site_and_check_reports_stale(tmp_path, capsys):
 
 def test_site_layout_and_index(tmp_path):
     paths = write_site(ROOT / "levels", ROOT / "levels-broken", tmp_path)
-    assert len(paths) == 40 and all(p.is_file() for p in paths)
+    assert len(paths) == 46 and all(p.is_file() for p in paths)
     index = json.loads((tmp_path / "data" / "index.json").read_text(encoding="utf-8"))
     assert index["format"] == 1
     sizes = [e["states"]["fixed"] for e in index["levels"]]
@@ -143,14 +143,15 @@ def test_site_layout_and_index(tmp_path):
 def test_index_carries_the_level_texts():
     index = json.loads(render_site(ROOT / "levels", ROOT / "levels-broken")["data/index.json"])
     assert index["format"] == 1
-    assert len(index["levels"]) == 4
+    assert len(index["levels"]) == 7
     for e in index["levels"]:
         assert set(e) == {"name", "fixed", "broken", "states", "title", "about", "source"}
         fixed, broken = (load_level(ROOT / d / f"{e['name']}.yaml") for d in ("levels", "levels-broken"))
         assert fixed.title and e["title"] == fixed.title
         assert fixed.about and broken.about and e["about"] == {"fixed": fixed.about, "broken": broken.about}
         assert e["source"] == fixed.source
-    assert [e["name"] for e in index["levels"] if e["source"] is not None] == ["other-m-sector-3"]
+    assert [e["name"] for e in index["levels"] if e["source"] is not None] == [
+        "other-m-sector-3", "zork-1-egg", "zork-1-hades", "zork-1-dam"]
     assert all(set(e) == {"name", "file", "states"} for e in index["generated"])
 
 
@@ -245,7 +246,7 @@ def _graph_rows(db):
 
 
 @pytest.mark.parametrize("folder", ["levels", "levels-broken"])
-@pytest.mark.parametrize("name", ["one-key-two-doors", "the-manor", "the-well", "other-m-sector-3"])
+@pytest.mark.parametrize("name", ["one-key-two-doors", "the-manor", "the-well", "other-m-sector-3", "zork-1-egg", "zork-1-hades"])
 def test_graph_queries_give_the_whole_state_graph(folder, name):
     level = load_level(ROOT / folder / f"{name}.yaml")
     graph = expand(level, 20000)

@@ -57,7 +57,7 @@ cd softlock
 python -m venv .venv
 .venv\Scripts\activate          # Linux or macOS: source .venv/bin/activate
 pip install -e .
-softlock check levels-broken     # four broken levels, four explained traps
+softlock check levels-broken     # seven broken levels, every trap explained
 softlock serve                   # the same check in the browser, http://127.0.0.1:8000/
 ```
 

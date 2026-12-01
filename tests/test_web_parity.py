@@ -39,7 +39,8 @@ def _assert_agrees(got: dict, r) -> None:
 
 @pytest.mark.parametrize("set_name,name", [(s, n) for s in ("levels", "levels-broken")
                                             for n in ("one-key-two-doors", "the-well", "the-manor",
-                                                      "other-m-sector-3")])
+                                                      "other-m-sector-3", "zork-1-egg", "zork-1-dam",
+                                                      "zork-1-hades")])
 def test_browser_engine_agrees_with_python(set_name, name):
     got = _browser_check(Path("web") / "data" / set_name / f"{name}.json")
     _assert_agrees(got, analyze(load_level(ROOT / set_name / f"{name}.yaml")))

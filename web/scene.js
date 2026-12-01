@@ -170,7 +170,11 @@ function signShapes(text) {
 
 // ---- icons ----
 
-const ICONS = [['key', /key/i], ['rope', /rope/i], ['gem', /gem|jewel|crystal|diamond/i], ['lantern', /lantern|lamp|torch/i]];
+const ICONS = [['key', /key/i], ['rope', /rope/i], ['gem', /gem|jewel|crystal|diamond/i], ['lantern', /lantern|lamp|torch/i],
+  ['sword', /sword|knife|blade/i], ['egg', /egg/i], ['candles', /candle/i], ['bell', /bell/i], ['match', /match/i], ['book', /book|scroll/i],
+  ['tool', /wrench|screwdriver|hammer/i], ['chest', /trunk|chest/i], ['coal', /coal|\bore\b/i]];
+// an action against someone who stands in the room
+const FOE = /^(?:kill|defeat|battle|fight|scare)_/i;
 export const iconKind = (name) => ICONS.find(([, re]) => re.test(name))?.[0] ?? 'pouch';
 
 function hash(text) {
@@ -469,7 +473,8 @@ function longestMiddle(points) {
 // ---- the scene ----
 
 const TINTS = ['#f2c14e', '#7fd1e8', '#e88bd0', '#9be07a', '#ff9d5c', '#c9a7ff'];
-const BASE_TINT = { key: '#f2c14e', rope: '#d9b77e', gem: '#6fe0f0', lantern: '#ffb454', pouch: '#c98f5e' };
+const BASE_TINT = { key: '#f2c14e', rope: '#d9b77e', gem: '#6fe0f0', lantern: '#ffb454', pouch: '#c98f5e',
+  sword: '#cfd8e6', egg: '#f4e3b0', candles: '#f3ead2', bell: '#e0b24a', match: '#e8845a', book: '#9aa7d8', tool: '#b7c2d0', chest: '#c48a4a', coal: '#6b7282' };
 
 // The scene in the first layout where every door and its sign find a clear place; when there
 // is none, in the one that leaves the fewest without.
@@ -748,7 +753,7 @@ function build({ layout: given, rooms, exits, items = [], goalRoom = null, start
   const sceneActions = actions.filter((a) => sceneRoom.has(a.room)).map((a) => {
     const r = sceneRoom.get(a.room), n = slot(`action ${a.room}`);
     const sets = [...(a.sets ?? [])], consumes = [...(a.consumes ?? [])];
-    const kind = /lever/i.test(a.id) || (sets.length > 0 && consumes.length === 0) ? 'lever' : 'pedestal';
+    const kind = FOE.test(a.id) ? 'foe' : /lever/i.test(a.id) || (sets.length > 0 && consumes.length === 0) ? 'lever' : 'pedestal';
     const x = r.inner.x + r.inner.w - 20 - (n % 2) * 38, y = r.inner.y + r.inner.h - 22 - Math.floor(n / 2) * 34;
     return { id: a.id, room: a.room, requires: a.requires, sets, kind, x, y, tag: kind === 'pedestal' ? tagIn(r, a.id, x) : null };
   });
@@ -816,6 +821,7 @@ export function legendItems(scene, { checked = false, marked = false } = {}) {
     ['item', 'item: click to take', scene.items.length > 0],
     ['lever', 'lever: click to use', has('lever')],
     ['pedestal', 'pedestal: click to use', has('pedestal')],
+    ['foe', 'opponent: click to face', has('foe')],
     ['door', 'sign by a door: what it needs', scene.passages.some((p) => p.doors.length > 0)],
     ['drop', 'drop: one way', scene.passages.some((p) => p.oneWay)],
     ['trap', 'leads into a trap', checked && marked],
@@ -863,7 +869,7 @@ export function sceneState(scene, { state, moves, itemsLeft, checked, trapRooms 
     hero: { room: state.room, stuck, won: state.goal === true },
     doors,
     items: scene.items.map((i) => ({ id: i.id, visible: left.has(i.id) })),
-    levers: scene.actions.filter((a) => a.kind === 'lever').map((a) => ({ id: a.id, on: a.sets.length > 0 && a.sets.every((f) => flags.includes(f)) })),
+    levers: scene.actions.filter((a) => a.kind !== 'pedestal').map((a) => ({ id: a.id, on: a.sets.length > 0 && a.sets.every((f) => flags.includes(f)) })),
     clickable,
     pockets,
     flags,

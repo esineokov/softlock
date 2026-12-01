@@ -1,0 +1,48 @@
+# Case study: the wrong flame.
+# Zork I (Infocom, 1980). Its source code is public under the MIT license (Copyright (c) 2025 Microsoft):
+# https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+#
+# Written by hand from that code; no game text is copied. Rooms and passages are the game's own:
+# tests/test_zork.py compares every passage with the room table of 1dungeon.zil (110 rooms, kept in
+# tests/data/zork1-rooms.json) and lists what is left out. Darkness, fights, timers and the carrying limit
+# are not modelled. The line numbers below are of that commit.
+#
+# The bell makes the player drop the candles, and they go out (LLD-ROOM, 1actions.zil:1082-1101). They must be lit
+# again (1115-1125) and the book read (1102-1113) before the gate opens. A match lights them; the torch is so hot that the
+# candles are gone for good (CANDLES-FCN, 1actions.zil:2372-2378). There is no second pair of candles.
+# The five matches and the six turns of the ceremony are not counted, and the candles count as out before the bell.
+title: "Zork I: bell, book and candles"
+about: A bell, a book and candles drive the spirits from the gate of Hades. Matches and a torch give fire.
+source: https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+start: round_room
+inventory: [matchbook]  # it lies in the dam lobby
+goal: {room: land_of_the_dead}
+rooms:
+  round_room: {}
+  engravings_cave: {}
+  dome_room: {}  # the rope is already tied to the railing
+  torch_room: {items: [torch]}
+  temple: {items: [bell]}
+  altar: {items: [book, candles]}
+  cave: {}
+  mirror_room: {}
+  narrow_passage: {}
+  entrance_to_hades: {}
+  land_of_the_dead: {}
+exits:
+  - {from: round_room, to: engravings_cave, both: true}
+  - {from: engravings_cave, to: dome_room, both: true}
+  - {from: dome_room, to: torch_room}
+  - {from: torch_room, to: temple, both: true}
+  - {from: temple, to: altar, both: true}
+  - {from: altar, to: cave}
+  - {from: cave, to: mirror_room, both: true}
+  - {from: mirror_room, to: narrow_passage, both: true}
+  - {from: narrow_passage, to: round_room, both: true}
+  - {from: cave, to: entrance_to_hades, both: true}
+  - {from: entrance_to_hades, to: land_of_the_dead, requires: spirits_gone}
+actions:
+  - {id: ring_the_bell, room: entrance_to_hades, requires: bell and not bell_rung, consumes: bell, sets: bell_rung}
+  - {id: light_the_candles_with_a_match, room: entrance_to_hades, requires: bell_rung and candles and matchbook and not candles_lit, sets: candles_lit}
+  - {id: light_the_candles_with_the_torch, room: entrance_to_hades, requires: bell_rung and torch and candles and not candles_lit, consumes: candles}
+  - {id: read_the_book, room: entrance_to_hades, requires: book and candles_lit and not spirits_gone, sets: spirits_gone}

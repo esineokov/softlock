@@ -1,6 +1,6 @@
 """The same questions about a level, asked in Cypher (Relate) and in SQL (SQLite).
 
-    python bench/sql_compare.py [levels...]        (default: the four levels of levels-broken/)
+    python bench/sql_compare.py [levels...]        (default: the four levels of the table in docs/why-a-graph.md)
 
 Both databases live in memory and are filled from the same expanded state graph. Every question is
 asked in both, the answers are compared, and one table is printed: the size of each text (lines as
@@ -365,12 +365,13 @@ def render(cases: list[Case]) -> str:
 
 
 def default_levels() -> list[Path]:
-    return sorted(p for p in (ROOT / "levels-broken").glob("*.yaml") if p.name != "expected.yaml")
+    """The four levels of the published table; any other level file can be named on the command line."""
+    return [ROOT / "levels-broken" / f"{n}.yaml" for n in ("one-key-two-doors", "other-m-sector-3", "the-manor", "the-well")]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The same questions in Cypher (Relate) and in SQL (SQLite).")
-    parser.add_argument("levels", nargs="*", type=Path, help="level files (default: levels-broken/)")
+    parser.add_argument("levels", nargs="*", type=Path, help="level files (default: the four of the table)")
     args = parser.parse_args(argv)
     cases = [load_case(load_level(p)) for p in args.levels or default_levels()]
     try:

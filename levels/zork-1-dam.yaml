@@ -1,0 +1,67 @@
+# Case study: a button that costs two tools.
+# Zork I (Infocom, 1980). Its source code is public under the MIT license (Copyright (c) 2025 Microsoft):
+# https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+#
+# Written by hand from that code; no game text is copied. Rooms and passages are the game's own:
+# tests/test_zork.py compares every passage with the room table of 1dungeon.zil (110 rooms, kept in
+# tests/data/zork1-rooms.json) and lists what is left out. Darkness, fights, timers and the carrying limit
+# are not modelled. The line numbers below are of that commit.
+#
+# The blue button starts a leak (BUTTON-F, 1actions.zil:1298-1331). Some turns later the Maintenance Room is full of
+# water and cannot be entered any more (I-MAINT-ROOM, 1actions.zil:1343-1360; MUNG-ROOM, gverbs.zil:2183-2189; the refusal,
+# gverbs.zil:2067-2069). The wrench that opens the dam and the screwdriver that starts the machine lie in that
+# room (1dungeon.zil:1131, 834). The putty that plugs the leak lies there too and is left out: it can only help before
+# the room is full.
+title: "Zork I: the dam"
+about: The same dam, but the leak never fills the Maintenance Room.
+source: https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+start: dam
+goal: {room: cellar, requires: trunk and diamond}  # on the way to the trophy case
+rooms:
+  dam: {}
+  dam_lobby: {}
+  maintenance_room: {items: [wrench, screwdriver]}
+  reservoir_south: {}
+  reservoir: {items: [trunk]}
+  reservoir_north: {}
+  atlantis_room: {}
+  cave: {}
+  mirror_room: {}
+  cold_passage: {}
+  slide_room: {}
+  coal_mine: {items: [coal]}  # sixteen rooms in the game, from the mine entrance to the drafty room
+  machine_room: {}
+  cellar: {}
+  troll_room: {}
+  east_west_passage: {}
+  chasm: {}
+exits:
+  - {from: dam, to: reservoir_south, both: true}
+  - {from: dam, to: dam_lobby, both: true}
+  # The one change: the leak never fills the room.
+  - {from: dam_lobby, to: maintenance_room}
+  - {from: maintenance_room, to: dam_lobby}
+  # LOW-TIDE: the water is let out (I-REMPTY, 1actions.zil:1263-1269, which also uncovers the trunk).
+  - {from: reservoir_south, to: reservoir, requires: gates_open}
+  - {from: reservoir, to: reservoir_south}
+  - {from: reservoir, to: reservoir_north}
+  - {from: reservoir_north, to: reservoir, requires: gates_open}
+  - {from: reservoir_north, to: atlantis_room, both: true}
+  - {from: atlantis_room, to: cave, both: true}
+  - {from: cave, to: mirror_room, both: true}
+  - {from: mirror_room, to: cold_passage, both: true}
+  - {from: cold_passage, to: slide_room, both: true}
+  - {from: slide_room, to: coal_mine, both: true}
+  - {from: coal_mine, to: machine_room, both: true}
+  - {from: slide_room, to: cellar}
+  - {from: cellar, to: troll_room, both: true}
+  - {from: troll_room, to: east_west_passage, both: true}  # the troll is dead by now
+  - {from: east_west_passage, to: chasm, both: true}
+  - {from: chasm, to: reservoir_south, both: true}
+actions:
+  - {id: press_the_yellow_button, room: maintenance_room, requires: not bubble_glows, sets: bubble_glows}
+  - {id: press_the_blue_button, room: maintenance_room, requires: not leak, sets: leak}
+  # BOLT-F, 1actions.zil:1187-1217
+  - {id: turn_the_bolt, room: dam, requires: wrench and bubble_glows and not gates_open, sets: gates_open}
+  # MSWITCH-FUNCTION, 1actions.zil:2531-2549
+  - {id: run_the_machine_on_the_coal, room: machine_room, requires: coal and screwdriver, consumes: coal, sets: diamond}

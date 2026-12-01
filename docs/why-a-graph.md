@@ -26,7 +26,7 @@ shipped level and on generated ones.
 ## The same questions in SQL
 
 `bench/sql_compare.py` loads the same graph into SQLite and asks seven questions in both languages.
-All rows agree on the four levels of `levels-broken/` (170 states). Times are medians for asking the
+All rows agree on four levels of `levels-broken/` (170 states). Times are medians for asking the
 question on all four. Not counted: the winnable states, kept on both sides (marks in Relate, 5 lines
 and a loop; a view in SQLite, 3 lines), which rows 4 to 6 use.
 

@@ -6,7 +6,7 @@ from softlock.cli import collect_levels, main
 
 def test_check_fixed_levels_are_clean(capsys):
     assert main(["check", "levels"]) == 0
-    assert capsys.readouterr().out.count(": OK") == 4
+    assert capsys.readouterr().out.count(": OK") == 7
 
 
 def test_check_broken_levels_fail(capsys):
@@ -53,7 +53,7 @@ def test_incomplete_is_exit_2():
 
 def test_collect_levels_skips_expected_and_sorts():
     names = [p.name for p in collect_levels("levels-broken")]
-    assert names == sorted(names) and "expected.yaml" not in names and len(names) == 4
+    assert names == sorted(names) and "expected.yaml" not in names and len(names) == 7
 
 
 def test_build_and_verify_store_in_non_ascii_path(tmp_path, capsys):

@@ -1,0 +1,68 @@
+# Case study: the order of two steps in a shipped game.
+# Zork I (Infocom, 1980). Its source code is public under the MIT license (Copyright (c) 2025 Microsoft):
+# https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+#
+# Written by hand from that code; no game text is copied. Rooms and passages are the game's own:
+# tests/test_zork.py compares every passage with the room table of 1dungeon.zil (110 rooms, kept in
+# tests/data/zork1-rooms.json) and lists what is left out. Darkness, fights, timers and the carrying limit
+# are not modelled. The line numbers below are of that commit.
+#
+# The egg (1dungeon.zil:1154) can be opened by the player only by breaking it, which also breaks the canary
+# inside (1actions.zil:2919-2965). The thief opens it unharmed when he puts his booty down, alive in his
+# den or at his death (DEPOSIT-BOOTY, 1actions.zil:1897-1908; called at 2038). The canary is one of the treasures the
+# score of 350 needs, and only 350 opens the way to the end (gverbs.zil:1855-1857).
+title: "Zork I: the egg and the thief"
+about: A jewelled egg in a tree, a thief who collects jewels, and a trophy case in the living room.
+source: https://github.com/historicalsource/zork1/tree/97b7b3d68c075dd9af7da499c3e9690ada3471fd
+start: west_of_house
+inventory: [lamp]  # the lamp lies in the living room; carrying it from the start only skips one move
+goal: {room: living_room, requires: canary}  # the trophy case
+rooms:
+  west_of_house: {}
+  north_of_house: {}
+  forest_path: {}
+  up_a_tree: {items: [egg]}
+  behind_house: {}
+  kitchen: {}
+  living_room: {items: [sword]}
+  cellar: {}
+  east_of_chasm: {}
+  gallery: {}
+  studio: {}
+  troll_room: {}
+  maze: {}  # fifteen rooms in the game
+  cyclops_room: {}
+  treasure_room: {}
+  strange_passage: {}
+exits:
+  - {from: west_of_house, to: north_of_house, both: true}
+  - {from: north_of_house, to: forest_path, both: true}
+  - {from: forest_path, to: up_a_tree, both: true}
+  - {from: north_of_house, to: behind_house, both: true}
+  - {from: behind_house, to: kitchen, both: true}
+  - {from: kitchen, to: living_room, both: true}
+  # The trap door is barred behind the player (CELLAR-FCN, 1actions.zil:531-543).
+  - {from: living_room, to: cellar}
+  - {from: cellar, to: east_of_chasm, both: true}
+  - {from: east_of_chasm, to: gallery, both: true}
+  - {from: gallery, to: studio, both: true}
+  # The chimney, up only and with the lamp (UP-CHIMNEY-FUNCTION, 1actions.zil:553-565).
+  - {from: studio, to: kitchen, requires: lamp}
+  - {from: cellar, to: troll_room, both: true}
+  - {from: troll_room, to: maze, requires: troll_dead}
+  - {from: maze, to: troll_room}
+  - {from: maze, to: cyclops_room, both: true}
+  - {from: cyclops_room, to: treasure_room, requires: cyclops_gone}
+  - {from: treasure_room, to: cyclops_room}
+  - {from: cyclops_room, to: strange_passage, requires: cyclops_gone}
+  - {from: strange_passage, to: cyclops_room}
+  - {from: strange_passage, to: living_room}
+  - {from: living_room, to: strange_passage, requires: cyclops_gone}
+actions:
+  - {id: kill_the_troll, room: troll_room, requires: sword and not troll_dead, sets: troll_dead}
+  # The name of Odysseus drives the cyclops through the wall (gverbs.zil:945-957).
+  - {id: scare_the_cyclops, room: cyclops_room, requires: not cyclops_gone, sets: cyclops_gone}
+  # The thief rushes to his den when the player enters it (1actions.zil:2138-2149); gifts: 1actions.zil:1986-2012.
+  - {id: give_the_egg_to_the_thief, room: treasure_room, requires: egg and not thief_dead, consumes: egg, sets: thief_has_egg}
+  - {id: kill_the_thief, room: treasure_room, requires: sword and not thief_dead, sets: thief_dead}
+  - {id: take_the_canary, room: treasure_room, requires: thief_has_egg and thief_dead and not canary, sets: canary}

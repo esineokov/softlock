@@ -188,7 +188,7 @@ test('hint: points out what a move would use, one thing at a time', async () => 
 });
 
 test('legendIcon: a small drawing for every kind of legendItems, without the map\'s definitions', () => {
-  const kinds = ['goal', 'walk', 'item', 'lever', 'pedestal', 'door', 'drop', 'trap'];
+  const kinds = ['goal', 'walk', 'item', 'lever', 'pedestal', 'foe', 'door', 'drop', 'trap'];
   const scene = buildScene(input);
   for (const { icon } of legendItems(scene, { checked: true, marked: true })) assert.ok(kinds.includes(icon), icon);
   const pictures = new Set();
