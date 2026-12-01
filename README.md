@@ -64,15 +64,18 @@ softlock serve                   # the same check in the browser, http://127.0.0
 Use `python3` instead of `python` on Linux or macOS. `softlock check levels-broken` exits with 1 on
 purpose: the levels are broken. Details and expected output: [docs/commands.md](docs/commands.md).
 
-## Case study: a real softlock, rebuilt from Nintendo's description
+## Case studies: two shipped games
 
-In Metroid: Other M (Wii, 2010) a door in Sector 3 could stay locked for good after ordinary moves
-in an unlucky order; Nintendo published that order on a
-[support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921).
-`levels-broken/other-m-sector-3.yaml` models the area, and SoftLock finds the same order on its own
-(35 states, 15 of them traps, 1 fatal move). It is a **reconstruction from the published
-description**, not a finding in the game's data: the stuck flag and the rooms in between are our
-assumptions. Report, limits and screenshot: [docs/case-other-m.md](docs/case-other-m.md).
+**Zork I (1980), from its own source code**, public under MIT since 2025. Only the thief can open the
+jewelled egg unharmed. Kill him before he has it, and the game can never be finished; it does not say so.
+SoftLock finds that move and two more that players' guides or the code confirm, in three levels written from
+the rules of the game. A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`;
+what is modelled and what is left out: [docs/case-zork.md](docs/case-zork.md).
+
+**Metroid: Other M (2010).** A door could stay locked for good after ordinary moves in an unlucky order;
+Nintendo published the order on a [support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921).
+`other-m-sector-3` is a **reconstruction from that description**, not a finding in the game's data:
+[docs/case-other-m.md](docs/case-other-m.md).
 
 ## Use case, and what it does not cover
 
@@ -87,11 +90,12 @@ that logic: puzzle games, adventure games, metroidvania-like maps, single dungeo
 and randomizer logic. It runs on every change, locally or in CI, and points at the exact move
 that makes the level unwinnable, with a reason.
 
-Who it helps, by kind of trap. The three cases below are public; SoftLock was **not** run on these
-games, and the last column is the level construct that expresses the same kind of rule:
+Who it helps, by kind of trap. All cases are public. SoftLock was run on rules taken from the code of Zork I;
+it was **not** run on the other games, where the last column only names the same kind of rule:
 
 | Public case | Kind of trap | In SoftLock |
 |---|---|---|
+| Zork I, the egg and the thief | two ordinary steps in the wrong order | action with `not thief_dead` (`zork-1-egg`) |
 | [Metroid: Other M](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921), Sector 3 door | steps done in an unforeseen order | flag and `not` in `requires` (`other-m-sector-3`) |
 | [Hollow Knight: Silksong](https://store.steampowered.com/news/externalpost/steam_community_announcements/1813041031353886), 14 Oct 2025, Grand Gate | area visited before all switches were on | flags and `sets` |
 | [Animal Well](https://store.steampowered.com/news/externalpost/steam_community_announcements/6890025005350641740), 14 Jun 2024, fallen stalactite | cut off from an item you need | one-way exit and an item (`the-well`) |
@@ -154,13 +158,7 @@ Python 3.12. No server, no account, no keys; SoftLock makes no network calls (in
 dependencies from PyPI does).
 
 ```
-git clone <this repository> softlock
-cd softlock
-python -m venv .venv             # Linux or macOS: python3
-.venv\Scripts\activate          # Linux or macOS: source .venv/bin/activate
-pip install -e ".[dev]"
-
-softlock check levels-broken
+pip install -e ".[dev]"          # after the first three commands of "Try it"
 softlock check levels --verify-store
 softlock build levels
 pytest -q
@@ -196,7 +194,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 | `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
 | `web/` | The browser page. `web/data/` is derived from `levels/` and `levels-broken/` by `softlock web` and checked in CI by `softlock web --check`; `web/queries.js` is generated from the Python query constants. Neither is edited by hand. |
 | `web/vendor/relate-wasm/` | Relate for WebAssembly, vendored unmodified (see the disclosure below). |
-| `bench/` | `results.md`: the measured result below; `sql_compare.py`: the same questions in Cypher and SQL. |
+| `bench/` | `results.md`: the measured result below; `sql_compare.py`: the same questions in Cypher and SQL; `zork_rooms.py`: the room table of Zork I. |
 
 The YAML files are the source of truth; a store is derived data, rebuilt by `softlock build <folder>`.
 How to write a level: [docs/level-format.md](docs/level-format.md).
@@ -240,10 +238,10 @@ specific to SoftLock: [docs/prior-work.md](docs/prior-work.md).
   `README.md`; `LICENSE` and `THIRDPARTY-NOTICES.md` there come from the upstream `v1.2.0` tag (the
   npm tarball has none). No CDN, bundler or other JavaScript dependency; requests go only to the page's own origin.
 - All levels in `levels/` and `levels-broken/` were written for this project; the benchmark
-  levels are generated by `src/softlock/gen.py`. `other-m-sector-3` is a reconstruction of the
-  bug described on Nintendo's public support page (linked in the level file); it uses only room
-  names and the order of actions from that page, no game data, art or code. Metroid is a
-  trademark of Nintendo; this project is not affiliated with Nintendo.
+  levels are generated by `src/softlock/gen.py`. `zork-1-*` and `tests/data/zork1-rooms.json` are derived from the
+  source of Zork I (MIT, Copyright (c) 2025 Microsoft, licence in `tests/data/zork1-LICENSE.txt`); no text of
+  the game is used. `other-m-sector-3` uses only room names and the order of actions from Nintendo's support
+  page. Zork and Metroid are trademarks of their owners; this project is not affiliated with them.
 
 ## License
 
