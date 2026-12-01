@@ -2,6 +2,8 @@ import pathlib
 import re
 import shutil
 
+import yaml
+
 from softlock import checks, store
 from softlock.expand import expand
 from softlock.model import load_level
@@ -123,3 +125,14 @@ def test_files_of_the_feature_list_exist():
     assert len(paths) >= 6
     for path in paths:
         assert (ROOT / path).exists(), path
+
+
+def test_workflows_and_the_action_are_yaml_and_name_files_that_exist():
+    flows = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))]
+    assert len(flows) == 2 and all(flow["jobs"] for flow in flows)
+    steps = [s for flow in flows for job in flow["jobs"].values() for s in job["steps"]]
+    assert all(isinstance(s.get("run", s.get("uses")), str) for s in steps)
+    action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
+    assert action["runs"]["using"] == "composite" and set(action["inputs"]) == {"levels", "expect"}
+    used = next(s for s in steps if s.get("uses") == "./")["with"]
+    assert set(used) <= set(action["inputs"]) and all((ROOT / path).exists() for path in used.values())
