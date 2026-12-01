@@ -65,12 +65,12 @@ try {
 
   const style = (css) => `(() => { const st = document.createElement('style'); st.textContent = ${JSON.stringify(css)}; document.head.append(st); })()`;
   const BARE = style('html { scrollbar-width: none }');
-  for (const level of ['one-key-two-doors', 'other-m-sector-3']) {
-    await size(1440, 960);
+  for (const [level, height] of [['one-key-two-doors', 960], ['other-m-sector-3', 960], ['zork-1-egg', 1330]]) {
+    await size(1440, height);
     await open();
     await ev(BARE);
     await trapped(level);
-    await shoot(`docs/page-${level}.png`, 1440, 960);
+    await shoot(`docs/page-${level}.png`, 1440, height);
   }
   // the link preview: the scene, the verdict and the graph, without the controls
   await size(1200, 630);

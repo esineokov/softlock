@@ -28,6 +28,10 @@ Fatal move: do kill_the_thief  (fatal in 2 different situations; the shortest is
   why: flag 'thief_dead' is now set, but give_the_egg_to_the_thief needs it unset
 ```
 
+The page after `Check level` and `Play it`: the thief is dead, the egg is still in the tree.
+
+![The page after Play it on zork-1-egg](page-zork-1-egg.png)
+
 `levels/zork-1-egg.yaml` is the same level with one rule changed (the thief cannot be beaten before he has
 the egg): `OK`, 156 states.
 
