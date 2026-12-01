@@ -63,7 +63,7 @@ softlock serve                   # the same check in the browser, http://127.0.0
 
 `check` exits with 1 on purpose: the levels are broken. Expected output: [docs/commands.md](docs/commands.md).
 
-## Case studies: two shipped games
+## Case studies
 
 **Zork I (1980), by the rules in its source code**, public under MIT since 2025. Only the thief can open the
 jewelled egg unharmed. Kill him before he has it, and the game can never be finished; it does not say so.
@@ -72,9 +72,10 @@ also reports one such move in each of two other parts of the game. The levels ar
 A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`; what is modelled, assumed and
 left out, and who else describes these traps: [docs/case-zork.md](docs/case-zork.md).
 
-**Metroid: Other M (2010).** A door could stay locked for good; Nintendo published the unlucky order of moves on a
-[support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921). `other-m-sector-3` is a **reconstruction
-from that description**, not a finding in the game's data: [docs/case-other-m.md](docs/case-other-m.md).
+**Metroid: Other M (2010).** Nintendo documented the sequence that could leave a door locked. The SoftLock level
+reconstructs that sequence from the published description. [Case study](docs/case-other-m.md)
+
+**Sandstorm Quest.** A Tiled pilot checked one rusty gate and caught a deliberately misplaced key. [Case study](docs/case-sandstorm.md)
 
 ## Use case, and what it does not cover
 
