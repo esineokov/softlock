@@ -151,7 +151,7 @@ def test_render_groups_fatal_moves_by_ref():
     assert len(r.fatal_moves) > 1
     out = render(r)
     lines = out.splitlines()
-    assert lines[0].endswith(f"{len(r.fatal_moves)} fatal moves)")
+    assert lines[0].endswith(f"1 fatal move in {len(r.fatal_moves)} situations)")
     i = lines.index("Fatal move: open hall->cellar  (fatal in 6 different situations; the shortest is shown)")
     assert lines[i + 1] == "  how to get there: take key in hall"
     assert lines[i + 2] == ("  why: key is spent, but hall->study still needs it; "

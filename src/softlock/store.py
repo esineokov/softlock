@@ -12,7 +12,7 @@ import relate
 
 from softlock import __version__
 from softlock.expand import DEFAULT_MAX_STATES, StateGraph
-from softlock.model import Level
+from softlock.model import RESERVED_PREFIX, Level
 
 BATCH = 2000
 BATCH_BYTES = 8 * 1024 * 1024
@@ -146,14 +146,28 @@ def _write_level(db: relate.Connection, level: Level, graph: StateGraph, max_sta
             )
 
 
-def _write_states(db: relate.Connection, graph: StateGraph) -> None:
+# What ties a situation to the level: the items it holds, the flags set in it, the doors opened in it.
+_STATE_LINKS = (
+    "UNWIND $r AS e MATCH (s:State {id: e.id}) UNWIND e.holds AS h MATCH (k:ItemKind {name: h.name}) "
+    "CREATE (s)-[:HOLDS {count: h.count}]->(k)",
+    "UNWIND $r AS e MATCH (s:State {id: e.id}) UNWIND e.flags AS f MATCH (x:Flag {name: f}) CREATE (s)-[:HAS]->(x)",
+    "UNWIND $r AS e MATCH (s:State {id: e.id}) UNWIND e.opened AS o MATCH (x:Exit {id: o}) CREATE (s)-[:OPENED]->(x)",
+)
+
+
+def _write_states(db: relate.Connection, level: Level, graph: StateGraph) -> None:
+    doors: dict[str, list[str]] = {}
+    for e in level.exits:
+        if e.door is not None:
+            doors.setdefault(f"{RESERVED_PREFIX}{e.door}", []).append(e.id)
     rows = []
     for i, s in enumerate(graph.states):
         inv = [name for name, qty in s.inv for _ in range(qty)]
         rows.append({
             "id": i, "key": s.key, "room": s.room, "inv": inv,
             "flags": sorted(s.flags), "start": i == graph.start,
-            "goal": i in graph.goals,
+            "goal": i in graph.goals, "holds": [{"name": name, "count": qty} for name, qty in s.inv],
+            "opened": sorted({x for f in s.flags for x in doors.get(f, [])}),
         })
     for chunk in _batches(rows):
         db.execute(
@@ -162,6 +176,8 @@ def _write_states(db: relate.Connection, graph: StateGraph) -> None:
             "flags: e.flags, start: e.start, goal: e.goal}), (s)-[:IN]->(room)",
             {"r": chunk},
         )
+        for q in _STATE_LINKS:
+            db.execute(q, {"r": chunk})
     moves = [
         {"a": m.src, "b": m.dst, "kind": m.kind, "label": m.label,
          "ref": m.ref, "consumed": list(m.consumed)}
@@ -217,7 +233,7 @@ def build_store(
         for q in _INDEXES:
             db.execute(q)
         _write_level(db, level, graph, max_states)
-        _write_states(db, graph)
+        _write_states(db, level, graph)
         if graph.complete:
             _mark_winnable(db, len(graph.states))
         db.flush()

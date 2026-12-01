@@ -19,7 +19,8 @@ the graph behind every verdict can be opened and queried by anyone, without runn
 
 ## What the graph models
 
-The store holds two graphs side by side: the level as written, and the state graph built from it.
+The store holds two graphs: the level as written, and the state graph built from it. Each situation is tied to the
+level by the room it is in, the items it holds, the flags set in it and the doors opened in it.
 
 ![Nodes and relationships of the store](model.svg)
 
@@ -36,6 +37,7 @@ The store holds two graphs side by side: the level as written, and the state gra
 | `(:Exit or :Action or :Goal)-[:NEEDS]->(:ItemKind or :Flag)` | one edge per name in `requires` and per consumed item; `negated` (`true` if the name appears under an odd number of `not` in `requires`) |
 | `(:Exit or :Action)-[:CONSUMES]->(:ItemKind)`, `-[:SETS]->(:Flag)` | none |
 | `(:State)-[:IN]->(:Room)` | `id` (int), `key`, `room`, `inv` (item names, repeated by quantity), `flags` (sorted list), `start` (bool), `goal` (bool), `winnable` (`true` or absent) |
+| `(:State)-[:HOLDS]->(:ItemKind)`, `-[:HAS]->(:Flag)`, `-[:OPENED]->(:Exit)` | `HOLDS.count`; `OPENED` for every exit of a door opened in that situation |
 | `(:State)-[:MOVE]->(:State)` | `kind` (`go`, `take`, `do`), `label`, `ref` (the exit, item or action used), `consumed` (list) |
 
 ## Where the line is drawn: Python expands, Cypher concludes
@@ -107,12 +109,12 @@ being opened, and actions whose flags are already set (that use was already made
 MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, b, lost
-MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE (x:Goal AND NOT lost IN b.inv) OR ((x:Exit OR x:Action) AND x.id <> m.ref
-  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+MATCH (x)-[:NEEDS]->(k:ItemKind {name: lost})
+WHERE (x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
-           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT f.name IN a.flags })
+           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (a)-[:HAS]->(f) } })
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
 RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
 ORDER BY needed_by
@@ -129,11 +131,11 @@ whole expression: the needer may still be open for another reason.
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 MATCH (via)-[r:SETS|IS_A]->(n)
 WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
-  AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
+  AND ((type(r) = 'SETS' AND NOT EXISTS { MATCH (a)-[:HAS]->(n) }) OR (type(r) = 'IS_A' AND m.kind = 'take'))
 WITH DISTINCT a, m, n
 MATCH (x)-[d:NEEDS]->(n)
 WHERE d.negated = true AND (x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
-  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
 WITH n, CASE WHEN x:Goal THEN 'the goal' ELSE coalesce(x.passage, x.id) END AS needer,
      min(CASE WHEN x:Goal THEN 'the goal' ELSE x.id END) AS needed_by
@@ -169,7 +171,7 @@ each state stands (its distance from the start) and in which order the checked s
 `winnable` and `fatal` columns of those rows, and a test on every shipped level requires the order
 to cover exactly the states Cypher marked. While the WASM file loads, the first map is drawn from
 the exported JSON; a test requires it to equal the rows of the page's queries. A test
-(`tests/test_web_parity.py`, eleven levels) runs the page's engine under
+(`tests/test_web_parity.py`, every level of `levels/` and `levels-broken/` and six more) runs the page's engine under
 Node and requires the same verdict, trap states and fatal moves as the Python build; it is
 skipped when Node is not installed, unless `SOFTLOCK_REQUIRE_NODE=1` (CI sets it).
 

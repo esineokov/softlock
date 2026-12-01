@@ -49,12 +49,12 @@ Q_REASON = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(b:State {id: $dst})
 UNWIND m.consumed AS lost
 WITH DISTINCT a, m, b, lost
-MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
-WHERE (x:Goal AND NOT lost IN b.inv) OR ((x:Exit OR x:Action) AND x.id <> m.ref
-  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+MATCH (x)-[:NEEDS]->(k:ItemKind {name: lost})
+WHERE (x:Goal AND NOT EXISTS { MATCH (b)-[:HOLDS]->(k) }) OR ((x:Exit OR x:Action) AND x.id <> m.ref
+  AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND NOT (x:Exit AND x.door IS NOT NULL AND EXISTS { MATCH (e:Exit {id: m.ref}) WHERE e.door = x.door })
   AND NOT (x:Action AND EXISTS { MATCH (x)-[:SETS]->(:Flag) }
-           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT f.name IN a.flags })
+           AND NOT EXISTS { MATCH (x)-[:SETS]->(f:Flag) WHERE NOT EXISTS { MATCH (a)-[:HAS]->(f) } })
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) })
 RETURN DISTINCT lost, CASE WHEN x:Goal THEN 'the goal' ELSE x.id END AS needed_by
 ORDER BY needed_by"""
@@ -70,11 +70,11 @@ Q_REASON_CHANGED = """\
 MATCH (a:State {id: $src})-[m:MOVE]->(:State {id: $dst})
 MATCH (via)-[r:SETS|IS_A]->(n)
 WHERE (via:Exit OR via:Action OR via:Item) AND via.id = m.ref
-  AND ((type(r) = 'SETS' AND NOT n.name IN a.flags) OR (type(r) = 'IS_A' AND m.kind = 'take'))
+  AND ((type(r) = 'SETS' AND NOT EXISTS { MATCH (a)-[:HAS]->(n) }) OR (type(r) = 'IS_A' AND m.kind = 'take'))
 WITH DISTINCT a, m, n
 MATCH (x)-[d:NEEDS]->(n)
 WHERE d.negated = true AND (x:Goal OR ((x:Exit OR x:Action) AND x.id <> m.ref
-  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }))
 WITH n, CASE WHEN x:Goal THEN 'the goal' ELSE coalesce(x.passage, x.id) END AS needer,
      min(CASE WHEN x:Goal THEN 'the goal' ELSE x.id END) AS needed_by

@@ -17,7 +17,30 @@ def test_exact_suggestions_and_order():
         "add one more 'key' to kitchen",
         "make kitchen->cellar not consume 'key'",
     ]
-    assert suggest(load_level("levels-broken/the-well.yaml")) == ["make yard->well_bottom two-way"]
+    assert suggest(load_level("levels-broken/the-well.yaml")) == [
+        "make yard->well_bottom two-way", "make yard->well_bottom require 'rope'"]
+
+
+def test_a_guard_is_found_for_zork_and_it_is_the_rule_of_the_fixed_level():
+    assert suggest(load_level("levels-broken/zork-1-egg.yaml")) == ["make kill_the_thief require 'thief_has_egg'"]
+    rule = next(a for a in load_level("levels/zork-1-egg.yaml").actions if a.id == "kill_the_thief")
+    assert "thief_has_egg" in rule.requires.names()
+
+
+def test_an_edit_that_only_makes_the_move_impossible_is_no_fix():
+    level = parse_level_text(
+        "start: a\ngoal: {room: b}\nrooms: {a: {}, b: {}, pit: {items: [bone]}}\n"
+        "exits: [{from: a, to: b}, {from: a, to: pit}]\n", "pit")
+    assert analyze(level).verdict == "SOFTLOCK"
+    assert suggest(level) == ["make a->pit two-way"]  # asking for the bone would close the pit for good
+
+
+def test_one_side_of_a_two_way_rule_gets_no_guard():
+    level = parse_level_text(
+        "start: a\ngoal: {room: b}\nrooms: {a: {items: [rope]}, b: {}, pit: {}}\n"
+        "exits: [{from: a, to: b, requires: not muddy}, {from: a, to: pit, both: true, sets: muddy}]\n", "mud")
+    assert analyze(level).verdict == "SOFTLOCK"
+    assert not any("require" in s for s in suggest(level))
 
 
 def test_limit_is_applied_after_ordering():

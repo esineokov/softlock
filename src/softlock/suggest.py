@@ -6,6 +6,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from softlock.checks import FatalMove, Report, analyze
+from softlock.expand import expand
+from softlock.expr import parse
 from softlock.model import Exit, Level
 
 MAX_CHECKS = 200
@@ -41,8 +43,28 @@ def _two_way(level: Level, e: Exit) -> Level:
     return replace(level, exits=exits + (back,))
 
 
+def _guards(level: Level, fatal: tuple[FatalMove, ...]) -> dict[str, Level]:
+    """One more thing a fatal exit or action asks for. An exit that is one side of a `both: true` rule is
+    left alone: the edit would not be one line of the level file."""
+    names = sorted(level.item_kinds | level.flags)
+    out: dict[str, Level] = {}
+    for ref in {f.ref for f in fatal}:
+        for field in ("exits", "actions"):
+            for rule in getattr(level, field):
+                if rule.id != ref or getattr(rule, "passage", None):
+                    continue
+                source = rule.requires.source
+                for name in names:
+                    if name in rule.requires.names():
+                        continue
+                    guarded = replace(rule, requires=parse(name if source == "true" else f"({source}) and {name}"))
+                    rules = tuple(guarded if x.id == ref else x for x in getattr(level, field))
+                    out[f"make {ref} require '{name}'"] = replace(level, **{field: rules})
+    return out
+
+
 def _candidates(level: Level, fatal: tuple[FatalMove, ...]) -> Iterator[tuple[str, Level]]:
-    """(text, edited level) pairs: kinds (a), then (b), then (c), each sorted by text."""
+    """(text, edited level) pairs: kinds (a), then (b), (c) and (d), each sorted by text."""
     by_id = {e.id: e for e in level.exits}
     add: dict[str, Level] = {}
     two_way: dict[str, Level] = {}
@@ -70,8 +92,15 @@ def _candidates(level: Level, fatal: tuple[FatalMove, ...]) -> Iterator[tuple[st
             edited = replace(e, consumes=left, door=e.door if left else None)
             exits = tuple(edited if x.id == e.id else x for x in level.exits)
             no_cost[f"make {e.id} not consume '{kind}'"] = replace(level, exits=exits)
-    for group in (add, two_way, no_cost):
+    for group in (add, two_way, no_cost, _guards(level, fatal)):
         yield from sorted(group.items())
+
+
+def _still_made(edited: Level, level: Level, report: Report) -> bool:
+    """True unless the edit only took the fatal moves away: a rule that can no longer be used is no fix."""
+    refs = {f.ref for f in report.fatal_moves}
+    before = {m.ref for m in expand(level).moves} & refs
+    return before <= {m.ref for m in expand(edited).moves}
 
 
 def find_fixes(
@@ -92,7 +121,7 @@ def find_fixes(
             exhausted = True
             break
         checks += 1
-        if analyze(edited).verdict == "OK":
+        if analyze(edited).verdict == "OK" and _still_made(edited, level, report):
             found.append(text)
     return Suggestions(tuple(found), checks, exhausted, report.verdict)
 

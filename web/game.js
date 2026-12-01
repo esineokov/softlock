@@ -46,7 +46,7 @@ export function moveBadge(move, checked) {
   return checked && move.fatal === true ? 'leads into a trap' : null;
 }
 
-// The verdict twice: in plain words, and with the counts (the command line counts a move once per situation).
+// The verdict twice: in plain words, and with the counts the command line prints.
 export function verdictText(report) {
   const states = plural(report.states, 'state');
   if (report.verdict === 'OK') {

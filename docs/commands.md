@@ -8,7 +8,7 @@ Python 3.12. No server, no account, no keys; SoftLock makes no network calls (in
 dependencies from PyPI does).
 
 ```
-git clone <this repository> softlock
+git clone https://github.com/esineokov/softlock
 cd softlock
 
 # Windows (PowerShell)
@@ -30,9 +30,10 @@ pytest -q
 To opt out of any Relate usage metrics, set `DO_NOT_TRACK=1` and `RELATE_TELEMETRY=0` (the CI
 workflow does).
 
-`softlock check levels-broken` prints (exit code 1, because these levels are broken on purpose):
+Seven levels that are broken on purpose (exit code 1):
 
 ```
+$ softlock check levels-broken
 one-key-two-doors: SOFTLOCK  (5 states, 2 trap states, 1 fatal move)
 
 Fatal move: open kitchen->cellar
@@ -45,7 +46,7 @@ Fatal move: go next_room->ice_beam_room#2
   how to get there: go lava_area->ice_beam_room, do battle_space_pirates, go ice_beam_room->next_room, go next_room->enemy_room, do defeat_enemies, go enemy_room->next_room
   why: flag 'basement_door_stuck' is now set, but refinery_basement->past_red_door needs it unset
 
-the-manor: SOFTLOCK  (119 states, 35 trap states, 6 fatal moves)
+the-manor: SOFTLOCK  (119 states, 35 trap states, 1 fatal move in 6 situations)
 
 Fatal move: open hall->cellar  (fatal in 6 different situations; the shortest is shown)
   how to get there: take key in hall
@@ -56,12 +57,31 @@ the-well: SOFTLOCK  (11 states, 2 trap states, 1 fatal move)
 Fatal move: go yard->well_bottom
   how to get there: from the start
   why: no way back from well_bottom
+
+zork-1-dam: SOFTLOCK  (684 states, 113 trap states, 1 fatal move in 11 situations)
+
+Fatal move: do wait_while_the_water_rises  (fatal in 11 different situations; the shortest is shown)
+  how to get there: go dam->dam_lobby, go dam_lobby->maintenance_room, do press_the_blue_button, go maintenance_room->dam_lobby
+  why: flag 'room_full_of_water' is now set, but dam_lobby->maintenance_room needs it unset
+
+zork-1-egg: SOFTLOCK  (188 states, 32 trap states, 1 fatal move in 2 situations)
+
+Fatal move: do kill_the_thief  (fatal in 2 different situations; the shortest is shown)
+  how to get there: go west_of_house->north_of_house, go north_of_house->behind_house, go behind_house->kitchen, go kitchen->living_room, take sword in living_room, go living_room->cellar, go cellar->troll_room, do kill_the_troll, go troll_room->maze, go maze->cyclops_room, do scare_the_cyclops, go cyclops_room->treasure_room
+  why: flag 'thief_dead' is now set, but give_the_egg_to_the_thief needs it unset
+
+zork-1-hades: SOFTLOCK  (322 states, 20 trap states, 1 fatal move in 2 situations)
+
+Fatal move: do light_the_candles_with_the_torch  (fatal in 2 different situations; the shortest is shown)
+  how to get there: go round_room->engravings_cave, go engravings_cave->dome_room, go dome_room->torch_room, take torch in torch_room, go torch_room->temple, take bell in temple, go temple->altar, take candles in altar, go altar->cave, go cave->entrance_to_hades, do ring_the_bell
+  why: candles is spent, but light_the_candles_with_a_match still needs it
 ```
 
-`softlock check levels --verify-store` checks the clean levels and also fails if a committed
-store differs from a fresh build (exit code 0 here):
+The same levels with the trap removed. `--verify-store` also fails if a committed store differs from a fresh
+build (exit code 0 here):
 
 ```
+$ softlock check levels --verify-store
 one-key-two-doors: OK  (10 states, no softlocks)
 
 Shortest walkthrough (2 moves): take key in kitchen, open kitchen->garden
@@ -77,6 +97,18 @@ Shortest walkthrough (9 moves): take key in hall, open hall->study, do pull_leve
 the-well: OK  (25 states, no softlocks)
 
 Shortest walkthrough (5 moves): go yard->well_bottom, take rope in well_bottom, take gem in well_bottom, go well_bottom->yard, go yard->gate
+
+zork-1-dam: OK  (468 states, no softlocks)
+
+Shortest walkthrough (24 moves): go dam->dam_lobby, go dam_lobby->maintenance_room, do press_the_yellow_button, take wrench in maintenance_room, take screwdriver in maintenance_room, go maintenance_room->dam_lobby, go dam_lobby->dam, do turn_the_bolt, go dam->reservoir_south, go reservoir_south->reservoir, take trunk in reservoir, go reservoir->reservoir_north, go reservoir_north->atlantis_room, go atlantis_room->cave, go cave->mirror_room, go mirror_room->cold_passage, go cold_passage->slide_room, go slide_room->coal_mine, take coal in coal_mine, go coal_mine->machine_room, do run_the_machine_on_the_coal, go machine_room->coal_mine, go coal_mine->slide_room, go slide_room->cellar
+
+zork-1-egg: OK  (156 states, no softlocks)
+
+Shortest walkthrough (23 moves): go west_of_house->north_of_house, go north_of_house->forest_path, go forest_path->up_a_tree, take egg in up_a_tree, go up_a_tree->forest_path, go forest_path->north_of_house, go north_of_house->behind_house, go behind_house->kitchen, go kitchen->living_room, take sword in living_room, go living_room->cellar, go cellar->troll_room, do kill_the_troll, go troll_room->maze, go maze->cyclops_room, do scare_the_cyclops, go cyclops_room->treasure_room, do give_the_egg_to_the_thief, do kill_the_thief, do take_the_canary, go treasure_room->cyclops_room, go cyclops_room->strange_passage, go strange_passage->living_room
+
+zork-1-hades: OK  (302 states, no softlocks)
+
+Shortest walkthrough (14 moves): go round_room->engravings_cave, go engravings_cave->dome_room, go dome_room->torch_room, go torch_room->temple, take bell in temple, go temple->altar, take candles in altar, take book in altar, go altar->cave, go cave->entrance_to_hades, do ring_the_bell, do light_the_candles_with_a_match, do read_the_book, go entrance_to_hades->land_of_the_dead
 ```
 
 `softlock build levels` rewrites the stores:
@@ -288,10 +320,10 @@ Confirm with: git show 296cc0b -- :/levels/kitchen.yaml
 
 `softlock suggest LEVEL` lists single edits after which SoftLock reports no softlocks in that level.
 Which edits to try comes from the fatal moves of the original report: add one more copy of a spent item
-to a room where it already lies (or to the start inventory, if it lies in no room), make a one-way exit two-way, or make a door not consume the item that
-a fatal move spent. Each candidate is applied to a copy of the level and checked again from scratch with
+to a room where it already lies (or to the start inventory, if it lies in no room), make a one-way exit two-way, make a door not consume the item that
+a fatal move spent, or make the fatal exit or action ask for one more item or flag (an edit after which it can never be used does not count). Each candidate is applied to a copy of the level and checked again from scratch with
 the same analysis as `check`; only candidates whose verdict is `OK` are listed (at most 5). The list is
-ordered: item edits, then two-way edits, then door edits, each alphabetically. At most 200 re-checks are
+ordered: item edits, then two-way edits, door edits and edits of what is asked for, each alphabetically. At most 200 re-checks are
 made in total; if that budget runs out before every edit was tried, the output says so
 (`(stopped after N re-checks; other fixes may exist)`, or `stopped after N re-checks without finding a fix;
 untried edits remain` when nothing was found) instead of claiming that no fix exists.
@@ -308,6 +340,30 @@ Single edits that remove every softlock:
 1. add one more 'key' to hall
 2. add one more 'key' to pantry
 3. make hall->cellar not consume 'key'
+```
+
+For the egg of Zork I it finds the rule that `levels/zork-1-egg.yaml` has:
+
+```
+$ softlock suggest levels-broken/zork-1-egg.yaml
+Single edits that remove every softlock:
+1. make kill_the_thief require 'thief_has_egg'
+```
+
+## Ask the graph
+
+`softlock query LEVEL "<Cypher>"` asks the graph of a level one question. A level file is expanded into a fresh graph in memory;
+the folder of a committed store is opened read-only. Without a question it prints four to try. A path is printed as its moves.
+
+What do stuck players still carry, and what would it open? The question crosses both graphs: situation, item, exit.
+
+```
+$ softlock query stores/levels-broken/the-manor "MATCH (t:State)-[:HOLDS]->(k:ItemKind)<-[:NEEDS]-(x:Exit) WHERE t.winnable IS NULL RETURN k.name AS item, collect(DISTINCT x.id) AS opens, count(DISTINCT t) AS trap_states ORDER BY item"
+item: key
+opens: hall->study, hall->cellar, library->gallery
+trap_states: 5
+
+1 row
 ```
 
 ## Checking every change
@@ -327,13 +383,14 @@ In this repository:
 `.github/workflows/softlock.yml` runs on every push and pull request: install,
 `softlock check levels --stores stores --verify-store` (the real levels must be clean and their
 stores fresh), `softlock check levels-broken --expect levels-broken/expected.yaml` (the
-broken levels must produce exactly the expected findings), `softlock web --check` (the data
+broken levels must produce exactly the expected findings), the same check through `action.yml`, a check of
+the Tiled map `levels-extra/one-key-two-doors.tmj`, `softlock web --check` (the data
 of the page is up to date), `node --test "web/tests/*.test.mjs"` (the page's JavaScript tests,
 Node 22), and `pytest -q`. A level edit that
 introduces a softlock fails the `Check levels` step, with the report in the job log.
 
-All of these steps, `softlock web --check` and the Node tests included, passed on GitHub Actions
-(`ubuntu-latest`) on 25 and 26 November 2026. `.github/workflows/pages.yml` publishes `web/` to
+The workflow passed on GitHub Actions (`ubuntu-latest`) for `main` on 25 and 26 November and 1 December 2026. The steps for
+the action and for the Tiled map were added after that. `.github/workflows/pages.yml` publishes `web/` to
 GitHub Pages, but only when started by hand (`workflow_dispatch`); it builds nothing and it has
 never been run.
 

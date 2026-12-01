@@ -520,7 +520,7 @@ def test_unexplained_fatal_moves_say_so(monkeypatch, tmp_path):
     monkeypatch.setattr(checks, "MAX_EXPLAINED", 1)
     t = _text(_page(_write(tmp_path, TWO_PITS)))
     assert "how to get there (not computed) why (not computed)" in t
-    assert "1 of 2 fatal moves were explained" in t
+    assert "1 of 2 situations with a fatal move were explained" in t
 
 
 def test_ok_level_shows_the_walkthrough_and_warnings(tmp_path):

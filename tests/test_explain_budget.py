@@ -37,12 +37,12 @@ def test_only_the_first_fatal_moves_are_explained(monkeypatch):
     assert rest[1].consumed == ("key",) and rest[1].ref == "a->cellar"  # still there for suggest
 
     text = render(r)
-    assert text.splitlines()[0] == "two-refs: SOFTLOCK  (6 states, 3 trap states, 3 fatal moves)"
+    assert text.splitlines()[0] == "two-refs: SOFTLOCK  (6 states, 3 trap states, 2 fatal moves in 3 situations)"
     assert "Fatal move: go a->pit  (fatal in 2 different situations; the shortest is shown)" in text
     assert "  how to get there: from the start\n  why: no way back from pit" in text
     assert ("Fatal move: open a->cellar\n  how to get there: (not computed)\n  why: (not computed)") in text
     assert text.splitlines()[-1] == (
-        "Note: 1 of 3 fatal moves were explained (limit 1); "
+        "Note: 1 of 3 situations with a fatal move were explained (limit 1); "
         "the verdict and the list of fatal moves are complete.")
 
 
@@ -54,7 +54,7 @@ def test_group_shows_an_explained_member(monkeypatch):
     text = render(r)
     assert "(fatal in 6 different situations; the shortest is shown)" in text
     assert "(not computed)" not in text
-    assert "Note: 2 of 6 fatal moves were explained (limit 2)" in text
+    assert "Note: 2 of 6 situations with a fatal move were explained (limit 2)" in text
 
 
 def test_demo_levels_are_fully_explained():
@@ -73,7 +73,7 @@ def test_cli_explain_suggest_and_picture_with_unexplained_moves(monkeypatch, tmp
     p.write_text(TWO_REFS, encoding="utf-8")
     assert main(["explain", str(p)]) == 1
     out = capsys.readouterr().out
-    assert "Note: 1 of 3 fatal moves were explained" in out and "Trap states (3)" in out
+    assert "Note: 1 of 3 situations with a fatal move were explained" in out and "Trap states (3)" in out
     assert main(["suggest", str(p)]) == 1
     # two separate traps (pit, cellar): no single edit fixes both, but every candidate was tried
     assert capsys.readouterr().out == "no single edit of the supported kinds fixes this level\n"

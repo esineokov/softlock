@@ -32,19 +32,19 @@ and a loop; a view in SQLite, 3 lines), which rows 4 to 6 use.
 
 | Question | Cypher lines, chars | SQL lines, chars | Cypher ms | SQL ms | Result |
 |---|---|---|---|---|---|
-| fatal moves | 4, 251 | 5, 210 | 30 | 0.7 | draw: one recursive statement of about the same length |
-| shortest way to each fatal move | 2, 127 | 10, 566 | 4.4 | 264 | Cypher clearly shorter |
-| shortest walkthrough | 2, 157 | 10, 633 | 2.5 | 47 | Cypher clearly shorter |
-| every way into a trap, at most 6 moves | 3, 199 | 6, 345 | 6.8 | 4.3 | Cypher clearly shorter |
-| wrong turns off a shortest win | 7, 449 | 9, 634 | 8.1 | 95 | Cypher shorter |
-| why: spent item still needed | 12, 747 | 13, 784 | 30 | 10 | draw: a fixed number of hops |
-| rooms and items never reached | 3, 256 | 2, 172 | 5 | 0.2 | SQL simpler |
+| fatal moves | 4, 251 | 5, 210 | 17 | 0.4 | draw: one recursive statement of about the same length |
+| shortest way to each fatal move | 2, 127 | 10, 566 | 1.9 | 181 | Cypher clearly shorter |
+| shortest walkthrough | 2, 157 | 10, 633 | 1.3 | 29 | Cypher clearly shorter |
+| every way into a trap, at most 6 moves | 3, 199 | 6, 345 | 3.7 | 1.4 | Cypher clearly shorter |
+| wrong turns off a shortest win | 7, 449 | 9, 634 | 5.3 | 63 | Cypher shorter |
+| why: spent item still needed | 12, 754 | 13, 784 | 20 | 4.7 | draw: a fixed number of hops |
+| rooms and items never reached | 3, 256 | 2, 172 | 2.8 | 0.2 | SQL simpler (there are none in these levels) |
 
-Speed is not the reason. SQLite is faster in four rows and loads the data in 10 ms instead of 190 ms
-(the marks included); a dozen lines of plain Python find the fatal moves in 0.2 ms. In the other
+Speed is not the reason. SQLite is faster in four rows and loads the data in 7 ms instead of 185 ms
+(the marks included); a dozen lines of plain Python find the fatal moves in 0.1 ms. In the other
 three rows SQLite is slow because that SQL walks around loops to stay correct. Other SQL is faster or
 shorter but leans on something: for the ways to the fatal moves, a text that depends on SQLite's
-queue order (9 lines) needs 4.4 ms, like Relate; a 5-line text tries simple walks one by one.
+queue order (9 lines) needs 1.9 ms, like Relate; a 5-line text tries simple walks one by one.
 
 ## Why the graph stays in Relate
 
@@ -63,8 +63,8 @@ queue order (9 lines) needs 4.4 ms, like Relate; a 5-line text tries simple walk
 - A shortest path that filters its moves (`WHERE m.ref <> ...`) is slow: no answer after 40 s on
   119 states.
 - The state graph is built by Python; Cypher only draws the conclusions.
-- The state graph and the level graph are joined by `id` and `name`. The only stored edge between
-  them is `(:State)-[:IN]->(:Room)`.
+- A situation is joined to the level by stored edges (`IN`, `HOLDS`, `HAS`, `OPENED`). A move is an edge, so the exit, item or
+  action it uses is named in its property `ref`, not linked.
 
 ## Two questions to paste
 
@@ -87,4 +87,4 @@ RETURN a.id AS src, m.label AS fatal_move, count(t) AS situations, count(DISTINC
 
 First row: after `open hall->cellar` in state 1 there are 30 situations in 9 of the 10 rooms.
 
-Run the comparison: `python bench/sql_compare.py` (or with level files as arguments).
+Run the comparison: `python bench/sql_compare.py` (or with level files as arguments; some of the SQL is slow: minutes on `zork-1-dam`).

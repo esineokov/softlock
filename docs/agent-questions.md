@@ -15,10 +15,8 @@ trap state, the exits in its room that need an item it is not carrying and whose
 already open in that state.
 
 ```cypher
-MATCH (s:State) WHERE s.winnable IS NULL
-MATCH (:Room {name: s.room})-[:HAS_EXIT]->(x:Exit)-[:NEEDS]->(k:ItemKind)
-WHERE NOT k.name IN s.inv
-  AND NOT (x.door IS NOT NULL AND ('open:' + x.door) IN s.flags)
+MATCH (s:State)-[:IN]->(:Room)-[:HAS_EXIT]->(x:Exit)-[:NEEDS]->(k:ItemKind)
+WHERE s.winnable IS NULL AND NOT EXISTS { MATCH (s)-[:HOLDS]->(k) } AND NOT EXISTS { MATCH (s)-[:OPENED]->(x) }
 RETURN s.id AS trap_state, s.room AS room, s.inv AS carrying, x.id AS blocked_exit, k.name AS missing
 ORDER BY trap_state, blocked_exit
 ```
@@ -58,7 +56,7 @@ WHERE a.winnable = true AND b.winnable IS NULL
 UNWIND m.consumed AS lost
 MATCH (x)-[:NEEDS]->(:ItemKind {name: lost})
 WHERE (x:Exit OR x:Action) AND x.id <> m.ref
-  AND NOT (x:Exit AND x.door IS NOT NULL AND ('open:' + x.door) IN a.flags)
+  AND NOT EXISTS { MATCH (a)-[:OPENED]->(x) }
   AND EXISTS { MATCH (:State {winnable: true})-[w:MOVE {ref: x.id}]->(:State {winnable: true}) }
 RETURN DISTINCT m.label AS fatal_move, lost AS spent_item, x.id AS also_needs_it
 ORDER BY fatal_move, also_needs_it

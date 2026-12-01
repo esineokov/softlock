@@ -35,8 +35,8 @@ Read this with its limits:
   `This page must be served over http. Run: softlock serve` (checked in Chrome and Edge).
 - Unlike the command line (`MAX_EXPLAINED`), the page explains every fatal move, with two or
   three queries each, and has no cap, so a heavily broken level near the 2,000-state limit could
-  make the tab unresponsive during `Check level`; the shipped demo levels have at most 6 fatal
-  moves.
+  make the tab unresponsive during `Check level`; a move of the shipped levels is fatal in at most
+  11 situations.
 - Browsers the page was tested in (headless, with `node web/tests/smoke.mjs`, on Windows 11,
   1 December 2026): Chrome and Edge only. The other browsers were not tested here.
 

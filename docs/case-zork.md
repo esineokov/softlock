@@ -1,4 +1,4 @@
-# Case study: Zork I, from its own source code
+# Case study: Zork I, rules from its source code
 
 Back to the [README](../README.md).
 
@@ -21,7 +21,7 @@ steps are ordinary; killed before he has it, the thief is gone, and the game goe
 
 ```
 $ softlock check levels-broken/zork-1-egg.yaml
-zork-1-egg: SOFTLOCK  (188 states, 32 trap states, 2 fatal moves)
+zork-1-egg: SOFTLOCK  (188 states, 32 trap states, 1 fatal move in 2 situations)
 
 Fatal move: do kill_the_thief  (fatal in 2 different situations; the shortest is shown)
   how to get there: go west_of_house->north_of_house, go north_of_house->behind_house, go behind_house->kitchen, go kitchen->living_room, take sword in living_room, go living_room->cellar, go cellar->troll_room, do kill_the_troll, go troll_room->maze, go maze->cyclops_room, do scare_the_cyclops, go cyclops_room->treasure_room
@@ -53,8 +53,11 @@ the egg): `OK`, 156 states.
   something outside the level is not found. We read the rest of the code for ways back out of the three traps:
   a dead thief stays dead, and there is no second pair of candles. At the dam there is one, by chance: a living thief
   can carry a tool out of the full room. The level therefore says that he is dead.
-- Darkness, fights, theft, timers (the candles burn down, the leak takes a dozen turns or so), the carrying limit,
-  and ways to break the egg by force.
+- Darkness, fights, theft, the candles burning down, the carrying limit, and ways to break the egg by force. The
+  leak, which takes a dozen turns or so in the game, is one action here: `wait_while_the_water_rises`.
+- Surprise. We knew of the egg and of the candles before writing the levels, and `not thief_dead` is in the level because it is
+  in the code. What SoftLock adds is the conclusion over all 188 situations, the shortest way in, the reason, and a fix:
+  `softlock suggest` finds "make kill_the_thief require 'thief_has_egg'".
 - The levels say what the rules of the game allow. They were not compared with a running copy of the game.
 
 Zork is a trademark of its owner, and the MIT license does not cover trademarks; this project is not affiliated

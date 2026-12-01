@@ -18,6 +18,7 @@ from pathlib import Path
 import relate
 import yaml
 
+from softlock.ask import EXAMPLES, answer
 from softlock.bench import render_results, run_bench, summarize
 from softlock.checks import Q_STATE_COUNT, Q_TRAPS, Report, analyze, run_checks, shortest_walkthrough
 from softlock.expand import DEFAULT_MAX_STATES, expand
@@ -451,6 +452,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_query(args: argparse.Namespace) -> int:
+    if args.cypher is None:
+        print("Questions to try (softlock query LEVEL \"<Cypher>\"):")
+        for title, cypher in EXAMPLES:
+            print(f"\n{title}\n\n{cypher}")
+        return 0
+    path = Path(args.level)
+    try:
+        if (path / "manifest.json").is_file():
+            db = open_store(path)
+            print(f"asking the store {path} (read-only)", file=sys.stderr)
+        else:
+            level = load_level(path)
+            graph = expand(level)
+            db = build_store(level, graph)
+            size = f"{len(graph.states)} states" if graph.complete else "INCOMPLETE: the state limit was reached"
+            print(f"asking a fresh graph of {level.name} in memory ({size})", file=sys.stderr)
+    except LevelError as e:
+        return _error(e)
+    try:
+        print(answer(db, args.cypher))
+    finally:
+        db.close()
+    return 0
+
+
 def _port(value: str) -> int:
     n = int(value)
     if not 0 <= n <= 65535:
@@ -546,6 +573,11 @@ def main(argv: list[str] | None = None) -> int:
     sg = sub.add_parser("suggest", help="list single edits after which the level has no softlock")
     sg.add_argument("level", help="a level file")
     sg.set_defaults(func=cmd_suggest)
+
+    q = sub.add_parser("query", help="ask the graph of a level a question in Cypher")
+    q.add_argument("level", help="a level file, or the folder of a store (opened read-only)")
+    q.add_argument("cypher", nargs="?", help="the question; without it, examples are printed")
+    q.set_defaults(func=cmd_query)
 
     w = sub.add_parser("web", help="write the data and queries for the browser page")
     w.add_argument("--levels", default="levels", help="folder of fixed levels (default: levels)")

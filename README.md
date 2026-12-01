@@ -52,30 +52,28 @@ fatal move in the graph of all reachable situations, with every query listed ([d
 Python 3.12, no server, no account. SoftLock uses no LLM, so no API key is needed.
 
 ```
-git clone <this repository> softlock
+git clone https://github.com/esineokov/softlock
 cd softlock
 python -m venv .venv
 .venv\Scripts\activate          # Linux or macOS: source .venv/bin/activate
 pip install -e .
-softlock check levels-broken     # seven broken levels, every trap explained
+softlock check levels-broken     # seven broken levels, every fatal move explained
 softlock serve                   # the same check in the browser, http://127.0.0.1:8000/
 ```
 
-Use `python3` instead of `python` on Linux or macOS. `softlock check levels-broken` exits with 1 on
-purpose: the levels are broken. Details and expected output: [docs/commands.md](docs/commands.md).
+`check` exits with 1 on purpose: the levels are broken. Expected output: [docs/commands.md](docs/commands.md).
 
 ## Case studies: two shipped games
 
-**Zork I (1980), from its own source code**, public under MIT since 2025. Only the thief can open the
+**Zork I (1980), by the rules in its source code**, public under MIT since 2025. Only the thief can open the
 jewelled egg unharmed. Kill him before he has it, and the game can never be finished; it does not say so.
 SoftLock finds that move, and one more in each of two other parts of the game, in levels written from its rules.
 A test compares every passage with the game's own table of 110 rooms. Levels `zork-1-*`; what is modelled, what
 is left out and who else describes these traps: [docs/case-zork.md](docs/case-zork.md).
 
-**Metroid: Other M (2010).** A door could stay locked for good after ordinary moves in an unlucky order;
-Nintendo published the order on a [support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921).
-`other-m-sector-3` is a **reconstruction from that description**, not a finding in the game's data:
-[docs/case-other-m.md](docs/case-other-m.md).
+**Metroid: Other M (2010).** A door could stay locked for good; Nintendo published the unlucky order of moves on a
+[support page](https://en-americas-support.nintendo.com/app/answers/detail/a_id/2921). `other-m-sector-3` is a **reconstruction
+from that description**, not a finding in the game's data: [docs/case-other-m.md](docs/case-other-m.md).
 
 ## Use case, and what it does not cover
 
@@ -105,8 +103,8 @@ patch notes (our own sample of a few dozen games, one rater, November 2026) put 
 and quest-order logic at roughly 13-20% of the fixes; the larger share came from scripts,
 cutscenes and triggers, physics and collision, menus and input, and saving and loading, none of
 which SoftLock sees. In lock-and-key genres the logic share was higher, about a third. The level
-is also written a second time, as YAML, and can drift from the game, unless it is drawn in Tiled: a `.tmj` map
-with room and exit objects is read as it is ([how](docs/level-format.md#a-level-drawn-in-tiled)).
+is also written a second time, as YAML, and can drift from the game, unless rooms, exits and their rules are kept
+as objects of its Tiled map, which is read as it is ([how](docs/level-format.md#a-level-drawn-in-tiled)).
 
 ## How it uses Relate
 
@@ -114,8 +112,8 @@ with room and exit objects is read as it is ([how](docs/level-format.md#a-level-
   The browser page uses an in-memory Relate database (WebAssembly) filled from the same levels.
 - **Why this mode:** a verdict stays inspectable next to the level it is about. Anyone can open the
   store with the Relate CLI, Python or MCP, read-only, and re-run the query behind a verdict.
-- **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the
-  player can reach, joined by the moves between them.
+- **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the player can reach, joined
+  by moves, and tied to the level by the room, the items held, the flags set and the doors opened.
 
 **Why a graph database:** a trap is not a wrong value, it is a missing path. The question is whether
 a path to the goal exists, of any length and with loops; Cypher asks it in one statement and can
@@ -131,17 +129,20 @@ RETURN a.id AS src, b.id AS dst, m.label AS label ORDER BY src, label
 
 Python expands the level into states and moves and draws no conclusions; every conclusion is a
 Cypher query. The verdict uses the same definition over marks, which is faster on big graphs: Cypher
-marks every state that can still reach the goal (`winnable`), one step back at a time, and then asks:
+marks every state that can still reach the goal (`winnable`), one step back at a time.
+Ask the stored graph yourself (without a question, `softlock query LEVEL` prints four to try). The egg in hand, the thief
+dead: how much of the level is still open to a player who has already lost?
 
-```cypher
-MATCH (a:State)-[m:MOVE]->(b:State)
-WHERE a.winnable = true AND b.winnable IS NULL
-RETURN a.id AS src, b.id AS dst, b.room AS dst_room, m.kind AS kind, m.label AS label,
-       m.ref AS ref, m.consumed AS consumed ORDER BY src, label
+```
+$ softlock query stores/levels-broken/zork-1-egg "MATCH (t:State)-[:HOLDS]->(:ItemKind {name: 'egg'}) WHERE t.winnable IS NULL MATCH p = ANY SHORTEST (:State {start: true})-[:MOVE]->*(t) RETURN count(DISTINCT t.room) AS rooms, min(length(p)) AS moves"
+rooms: 16
+moves: 18
+
+1 row
 ```
 
-The reason is a join of the two graphs: which spent item or changed flag is still needed by a door
-that a winning path uses. All queries, the graph schema, and how to re-run a verdict with the Relate
+The reason joins the two graphs, situation to item to door: which spent item or changed flag is still needed by a
+door that a winning path uses. All queries, the graph schema, and how to re-run a verdict with the Relate
 CLI or Python without SoftLock: [docs/relate.md](docs/relate.md).
 
 Relate features used, and where to see them:
@@ -181,6 +182,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 | [`softlock picture LEVEL -o FILE.html`](docs/commands.md#picture-of-the-graphs) | Room map and state graph in one HTML file. |
 | [`softlock bisect LEVEL`](docs/commands.md#which-commit-broke-the-level) | The commit that broke a level tracked by git (a hint to confirm). |
 | [`softlock suggest LEVEL`](docs/commands.md#single-edit-suggestions) | Single edits after which no softlock is reported, each re-checked. |
+| [`softlock query LEVEL`](docs/commands.md#ask-the-graph) | One Cypher question to the graph of a level or to a committed store. |
 | [Relate MCP, read-only](docs/commands.md#ask-an-agent-mcp) | An agent queries a committed store; example in `examples/mcp.json`. |
 | [GitHub Actions](docs/commands.md#checking-every-change) | A level edit that introduces a softlock fails the build; usable as an action from another repository. |
 
@@ -190,7 +192,7 @@ Expected output of each command: [docs/commands.md](docs/commands.md). What else
 |---|---|
 | `levels/` | Levels that must be clean (`OK`). |
 | `levels-broken/` | Deliberately broken versions, plus `expected.yaml` with the verdict and fatal moves checked by hand. |
-| `levels-extra/` | Illustrative levels used in the docs (for example the slow `solve` case); the CI workflow does not check them and they have no committed stores. |
+| `levels-extra/` | Illustrative levels used in the docs (for example the slow `solve` case); of them CI checks only the Tiled map, and they have no committed stores. |
 | `stores/levels/`, `stores/levels-broken/` | One Relate store per level, built by `softlock build`. |
 | `web/` | The browser page. `web/data/` is derived from `levels/` and `levels-broken/` by `softlock web` and checked in CI by `softlock web --check`; `web/queries.js` is generated from the Python query constants. Neither is edited by hand. |
 | `web/vendor/relate-wasm/` | Relate for WebAssembly, vendored unmodified (see the disclosure below). |
