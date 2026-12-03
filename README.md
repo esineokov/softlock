@@ -49,12 +49,12 @@ checks the second key and replays the cellar route to the garden ([details](docs
 
 ## Try it
 
-Python 3.12, no server, no account. SoftLock uses no LLM, so no API key is needed.
+Python 3.12 or newer, no server, no account. SoftLock uses no LLM, so no API key is needed.
 
 ```
 git clone https://github.com/esineokov/softlock
 cd softlock
-python -m venv .venv
+python -m venv .venv            # Linux or macOS: python3 -m venv .venv
 .venv\Scripts\activate          # Linux or macOS: source .venv/bin/activate
 pip install -e .
 softlock check levels-broken     # seven broken levels, every fatal move explained
