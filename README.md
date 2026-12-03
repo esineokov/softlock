@@ -112,7 +112,7 @@ as objects of its Tiled map, which is read as it is ([how](docs/level-format.md#
 - **Mode:** directory, with the JSON snapshot codec; one store per level, committed in `stores/`.
   The browser page uses an in-memory Relate database (WebAssembly) filled from the same levels.
 - **Why this mode:** a verdict stays inspectable next to the level it is about. Anyone can open the
-  store with the Relate CLI, Python or MCP, read-only, and re-run the query behind a verdict.
+  store read-only (Python as installed here; CLI or MCP from 1.2.0 to 1.4.0) and re-run the query behind a verdict.
 - **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the player can reach, joined
   by moves, and tied to the level by the room, the items held, the flags set and the doors opened.
 
@@ -227,8 +227,8 @@ specific to SoftLock: [docs/prior-work.md](docs/prior-work.md).
 
 - Earlier code: none. The project was started during the contest period (first commit on 24 November
   2026), and no code written before 11 November 2026 was reused. Open-source components are listed below.
-- The code and this README were written with Claude Code (Anthropic's coding agent) under the
-  direction of the author.
+- The code and this README were written with two coding agents, Claude Code (Anthropic) and Codex
+  (OpenAI), under the direction of the author.
 - Libraries: [`relate-db`](https://pypi.org/project/relate-db/) 1.2.0 (Apache-2.0), the
   embedded graph database; [`pyyaml`](https://pyyaml.org/) (MIT) to read levels;
   [`pytest`](https://pytest.org/) (MIT) for tests. The Relate CLI (Apache-2.0) was used once to
