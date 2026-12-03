@@ -151,7 +151,7 @@ Relate features used, and where to see them:
 - Embedded Python API, in memory for a check and on disk for a store: `src/softlock/store.py`
 - Cypher: `EXISTS` subqueries, `shortestPath`, `SHORTEST k`: `src/softlock/checks.py`
 - WebAssembly build, the same query text in the browser: `web/engine.js`, `web/queries.js`
-- CLI, and MCP over stdio, on a committed store, read-only: [docs/relate.md](docs/relate.md#repeat-any-conclusion-by-hand), `examples/mcp.json`
+- CLI (v1.2.0 to v1.4.0), and MCP over stdio, on a committed store, read-only: [docs/relate.md](docs/relate.md#repeat-any-conclusion-by-hand), `examples/mcp.json`
 
 ## Setup and run
 
