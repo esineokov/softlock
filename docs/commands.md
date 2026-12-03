@@ -277,6 +277,8 @@ be on your `PATH`, and the config is meant to be used from the repository root. 
 a state is a trap, which move is fatal, what else needs the spent item, how many states are still
 winnable), each with the Cypher an agent would run and the rows the store returns. The server was
 checked by hand over stdio with Relate 1.2.0 and these queries; no particular AI client has been tested.
+Use a Relate CLI from v1.2.0 to v1.4.0: 1.5.0 refuses a read-only open of the committed stores
+([why](relate.md#repeat-any-conclusion-by-hand)).
 Everything else in SoftLock works without an agent.
 
 ## Which commit broke the level
