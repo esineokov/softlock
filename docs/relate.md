@@ -190,8 +190,9 @@ The committed stores can be queried without SoftLock. With the Relate CLI (a sep
 from the [Relate releases](https://github.com/relatedb/relate/releases); tested with v1.2.0),
 opened read-only. Use v1.2.0 to v1.4.0: Relate 1.5.0 renamed the store lock markers
 (`.cypherlite.lock` to `.relate.lock`) and refuses a read-only open of these stores until one
-writable open adopts them, after which Relate 1.2.0 can no longer open them. To try 1.5.0, copy the
-store folder first and open the copy without `--read-only` once.
+writable open adopts them, after which Relate 1.2.0 can no longer open them. To use 1.5.0 or later, copy the
+store folder first and open the copy without `--read-only` once (checked from Python with `relate-db` 1.6.0:
+after one writable open of a copy, `softlock query` on the copy returns the same rows).
 
 ```
 $ relate --database stores/levels-broken/one-key-two-doors --read-only --mode table -c "MATCH (a:State)-[m:MOVE]->(b:State) WHERE a.winnable = true AND b.winnable IS NULL RETURN a.id AS src, b.id AS dst, m.label AS label"

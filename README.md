@@ -112,7 +112,7 @@ as objects of its Tiled map, which is read as it is ([how](docs/level-format.md#
 - **Mode:** directory, with the JSON snapshot codec; one store per level, committed in `stores/`.
   The browser page uses an in-memory Relate database (WebAssembly) filled from the same levels.
 - **Why this mode:** a verdict stays inspectable next to the level it is about. Anyone can open the
-  store read-only (Python as installed here; CLI or MCP from 1.2.0 to 1.4.0) and re-run the query behind a verdict.
+  store read-only (Python as installed here; CLI or MCP 1.2.0 to 1.4.0, newer: [Setup and run](#setup-and-run)) and re-run the query behind a verdict.
 - **What the graph models:** the level (rooms, exits, items, flags, goal) and every situation the player can reach, joined
   by moves, and tied to the level by the room, the items held, the flags set and the doors opened.
 
@@ -155,8 +155,10 @@ Relate features used, and where to see them:
 
 ## Setup and run
 
-Python 3.12. No server, no account, no keys; SoftLock makes no network calls (installing the
-dependencies from PyPI does).
+Python 3.12 or newer. No server, no account, no keys; SoftLock makes no network calls (installing the
+dependencies from PyPI does). Relate: `relate-db` 1.2.0, pinned in `pyproject.toml`; every command, number and
+committed store here comes from it. Relate 1.5.0 and newer (1.6.0 is current) refuse a read-only open of these
+stores: copy the store folder and open the copy once without read-only ([checked with 1.6.0](docs/relate.md#repeat-any-conclusion-by-hand)).
 
 ```
 pip install -e ".[dev]"          # after the first three commands of "Try it"
@@ -165,12 +167,10 @@ softlock build levels
 pytest -q                       # about 5 minutes
 ```
 
-To opt out of any Relate usage metrics, set `DO_NOT_TRACK=1` and `RELATE_TELEMETRY=0` (the CI
-workflow does).
+To opt out of any Relate usage metrics, set `DO_NOT_TRACK=1` and `RELATE_TELEMETRY=0` (the CI workflow does).
 
 Exit codes: `0` clean, `1` a level has a softlock or cannot be won, `2` `INCOMPLETE` or a
-failure (bad YAML, stale store). With `--expect FILE`, findings that match the file do not fail
-the run; any mismatch exits with `1`.
+failure (bad YAML, stale store). With `--expect FILE`, findings that match the file do not fail the run; any mismatch exits with `1`.
 
 Expected output of each command: [docs/commands.md](docs/commands.md). What else there is:
 
